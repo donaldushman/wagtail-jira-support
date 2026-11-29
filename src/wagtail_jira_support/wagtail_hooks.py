@@ -3,6 +3,7 @@ from wagtail import hooks
 from wagtail.admin.menu import MenuItem
 
 from .conf import get_settings, is_enabled
+from .userbar import JiraSupportUserbarItem
 
 
 class JiraSupportMenuItem(MenuItem):
@@ -38,3 +39,21 @@ def register_jira_support_menu_item():
         icon_name="help",
         order=config["MENU_ORDER"],
     )
+
+
+@hooks.register("construct_wagtail_userbar")
+def add_jira_support_userbar_item(request, items, page):
+    """Add contextual support access to the Wagtail user bar."""
+    config = get_settings()
+
+    if not config["ENABLED"] or not config["USERBAR_ENABLED"]:
+        return
+
+    if not (
+        request.user.is_authenticated
+        and request.user.is_active
+        and request.user.has_perm("wagtailadmin.access_admin")
+    ):
+        return
+
+    items.append(JiraSupportUserbarItem(page=page))

@@ -1,10 +1,14 @@
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core import signing
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils.html import escape
 
+from wagtail_jira_support.context import CONTEXT_SALT
 from wagtail_jira_support.exceptions import (
     JiraConnectionError,
     JiraPermissionError,
@@ -74,6 +78,34 @@ VALID_FORM_DATA = {
     "description": "Something is not working.",
     "billing_code": "ABC-123",
 }
+
+SOURCE_URL = "https://example.com/events/example-training/"
+
+ADDITIONAL_CONTEXT = {
+    "Salesforce context": {
+        "Object": "Training Event",
+        "Record ID": "TEST-123",
+        "Record name": "Example training",
+    },
+    "Wagtail context": {
+        "Page ID": "298",
+        "Page title": "Events",
+    },
+}
+
+
+def make_context_token(user, additional_context=None):
+    if additional_context is None:
+        additional_context = ADDITIONAL_CONTEXT
+
+    return signing.dumps(
+        {
+            "source_url": SOURCE_URL,
+            "user_id": str(user.pk),
+            "additional_context": additional_context,
+        },
+        salt=CONTEXT_SALT,
+    )
 
 
 @override_settings(WAGTAIL_JIRA_SUPPORT=VALID_CONFIG)
@@ -300,6 +332,8 @@ class SupportRequestViewTests(TestCase):
             summary="Example problem",
             description="Something is not working.",
             billing_code="ABC-123",
+            source_url="",
+            additional_context={},
         )
 
         self.assertTrue(response.context["prepared"])
@@ -336,6 +370,8 @@ class SupportRequestViewTests(TestCase):
             summary="Example problem",
             description="Something is not working.",
             billing_code="ABC-123",
+            source_url="",
+            additional_context={},
         )
 
     def test_request_validation_failure(self):
@@ -393,6 +429,328 @@ class SupportRequestViewTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
         self.service.prepare_request.assert_not_called()
+
+    def test_form_receives_signed_context(self):
+        token = make_context_token(self.authorized_user)
+
+        response = self.client.get(
+            self.url,
+            {"context": token},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["source_url"],
+            SOURCE_URL,
+        )
+
+        self.assertEqual(
+            response.context["additional_context"],
+            ADDITIONAL_CONTEXT,
+        )
+
+        self.assertEqual(
+            response.context["context_token"],
+            token,
+        )
+
+        self.assertFalse(response.context["context_invalid"])
+
+    def test_diagnostic_information_is_displayed(self):
+        token = make_context_token(self.authorized_user)
+
+        response = self.client.get(
+            self.url,
+            {"context": token},
+        )
+
+        self.assertContains(response, "Diagnostic information")
+        self.assertContains(response, SOURCE_URL)
+
+        for section, fields in ADDITIONAL_CONTEXT.items():
+            self.assertContains(response, section)
+
+            for label, value in fields.items():
+                self.assertContains(response, label)
+                self.assertContains(response, value)
+
+    def test_hidden_context_field_is_displayed(self):
+        token = make_context_token(self.authorized_user)
+
+        response = self.client.get(
+            self.url,
+            {"context": token},
+        )
+
+        self.assertContains(
+            response,
+            (f'<input type="hidden" name="context" value="{token}">'),
+            html=True,
+        )
+
+    def test_back_link_preserves_context(self):
+        token = make_context_token(self.authorized_user)
+
+        response = self.client.get(
+            self.url,
+            {"context": token},
+        )
+
+        index_url = reverse("wagtail_jira_support:index")
+        query = urlencode({"context": token})
+
+        self.assertContains(
+            response,
+            f'href="{index_url}?{query}"',
+        )
+
+    def test_valid_context_is_passed_to_prepare_request(self):
+        token = make_context_token(self.authorized_user)
+
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": token,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["prepared"])
+
+        self.service.prepare_request.assert_called_once_with(
+            service_desk_id="12",
+            request_type_id="100",
+            **VALID_FORM_DATA,
+            source_url=SOURCE_URL,
+            additional_context=ADDITIONAL_CONTEXT,
+        )
+
+        self.service.submit_request.assert_not_called()
+
+    def test_unsigned_diagnostic_fields_are_ignored(self):
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "source_url": "https://other.example.com/",
+                "additional_context": "Untrusted context",
+            },
+        )
+
+        self.assertTrue(response.context["prepared"])
+
+        self.service.prepare_request.assert_called_once_with(
+            service_desk_id="12",
+            request_type_id="100",
+            **VALID_FORM_DATA,
+            source_url="",
+            additional_context={},
+        )
+
+    def test_signed_context_cannot_be_overridden_by_post_data(self):
+        token = make_context_token(self.authorized_user)
+
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": token,
+                "source_url": "https://other.example.com/",
+                "additional_context": "Untrusted context",
+                "user_id": "another-user",
+            },
+        )
+
+        self.assertTrue(response.context["prepared"])
+
+        self.service.prepare_request.assert_called_once_with(
+            service_desk_id="12",
+            request_type_id="100",
+            **VALID_FORM_DATA,
+            source_url=SOURCE_URL,
+            additional_context=ADDITIONAL_CONTEXT,
+        )
+
+    def test_invalid_context_on_get_is_discarded(self):
+        response = self.client.get(
+            self.url,
+            {"context": "invalid-token"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["context_invalid"])
+        self.assertEqual(response.context["context_token"], "")
+        self.assertEqual(response.context["source_url"], "")
+        self.assertEqual(response.context["additional_context"], {})
+
+        self.service.prepare_request.assert_not_called()
+
+    def test_invalid_context_on_post_prevents_preparation(self):
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": "invalid-token",
+            },
+        )
+
+        self.assertContains(
+            response,
+            "The original page context has expired or is invalid.",
+        )
+
+        self.assertTrue(response.context["context_invalid"])
+        self.assertFalse(response.context["prepared"])
+        self.assertEqual(response.context["context_token"], "")
+
+        self.service.prepare_request.assert_not_called()
+        self.service.submit_request.assert_not_called()
+
+    def test_expired_context_prevents_preparation(self):
+        with patch(
+            "django.core.signing.time.time",
+            return_value=100000,
+        ):
+            token = make_context_token(self.authorized_user)
+
+        with patch(
+            "django.core.signing.time.time",
+            return_value=103601,
+        ):
+            response = self.client.post(
+                self.url,
+                {
+                    **VALID_FORM_DATA,
+                    "context": token,
+                },
+            )
+
+        self.assertTrue(response.context["context_invalid"])
+        self.assertFalse(response.context["prepared"])
+
+        self.service.prepare_request.assert_not_called()
+
+    def test_context_from_another_user_prevents_preparation(self):
+        token = make_context_token(self.unauthorized_user)
+
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": token,
+            },
+        )
+
+        self.assertTrue(response.context["context_invalid"])
+        self.assertFalse(response.context["prepared"])
+
+        self.service.prepare_request.assert_not_called()
+
+    def test_invalid_context_preserves_form_data(self):
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": "invalid-token",
+            },
+        )
+
+        form = response.context["form"]
+
+        self.assertTrue(form.is_bound)
+
+        for field, value in VALID_FORM_DATA.items():
+            self.assertEqual(form[field].value(), value)
+
+    def test_request_can_be_resubmitted_without_invalid_context(self):
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": "invalid-token",
+            },
+        )
+
+        self.assertEqual(response.context["context_token"], "")
+        self.service.prepare_request.assert_not_called()
+
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": response.context["context_token"],
+            },
+        )
+
+        self.assertTrue(response.context["prepared"])
+
+        self.service.prepare_request.assert_called_once_with(
+            service_desk_id="12",
+            request_type_id="100",
+            **VALID_FORM_DATA,
+            source_url="",
+            additional_context={},
+        )
+
+    def test_context_is_preserved_after_form_validation_error(self):
+        token = make_context_token(self.authorized_user)
+
+        response = self.client.post(
+            self.url,
+            {
+                "summary": "",
+                "description": "Example problem.",
+                "context": token,
+            },
+        )
+
+        self.assertIn(
+            "summary",
+            response.context["form"].errors,
+        )
+
+        self.assertEqual(
+            response.context["context_token"],
+            token,
+        )
+
+        self.assertEqual(
+            response.context["additional_context"],
+            ADDITIONAL_CONTEXT,
+        )
+
+        self.assertEqual(
+            response.context["source_url"],
+            SOURCE_URL,
+        )
+
+        self.service.prepare_request.assert_not_called()
+
+    def test_diagnostic_information_is_html_escaped(self):
+        section = "<b>Salesforce context</b>"
+        label = "<em>Record name</em>"
+        value = "<script>alert('test')</script>"
+
+        token = make_context_token(
+            self.authorized_user,
+            additional_context={
+                section: {
+                    label: value,
+                },
+            },
+        )
+
+        response = self.client.get(
+            self.url,
+            {"context": token},
+        )
+
+        for text in (section, label, value):
+            with self.subTest(text=text):
+                self.assertContains(response, escape(text))
+                self.assertNotContains(response, text)
 
 
 @override_settings(
@@ -508,6 +866,8 @@ class SupportSubmissionViewTests(TestCase):
             summary="Example problem",
             description="Something is not working.",
             billing_code="ABC-123",
+            source_url="",
+            additional_context={},
         )
 
     def test_requester_cannot_be_overridden(self):
@@ -780,3 +1140,136 @@ class SupportSubmissionViewTests(TestCase):
 
         self.service.prepare_request.assert_called_once()
         self.service.submit_request.assert_not_called()
+
+    def test_valid_context_is_passed_to_submit_request(self):
+        token = make_context_token(self.user)
+
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": token,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            self.confirmation_url,
+        )
+
+        self.service.submit_request.assert_called_once_with(
+            service_desk_id="12",
+            request_type_id="100",
+            requester_email="editor@example.com",
+            **VALID_FORM_DATA,
+            source_url=SOURCE_URL,
+            additional_context=ADDITIONAL_CONTEXT,
+        )
+
+    def test_signed_context_cannot_be_overridden_during_submission(self):
+        token = make_context_token(self.user)
+
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": token,
+                "source_url": "https://other.example.com/",
+                "additional_context": "Untrusted context",
+                "requester_email": "another@example.com",
+                "raiseOnBehalfOf": "another-account",
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            self.confirmation_url,
+        )
+
+        self.service.submit_request.assert_called_once_with(
+            service_desk_id="12",
+            request_type_id="100",
+            requester_email="editor@example.com",
+            **VALID_FORM_DATA,
+            source_url=SOURCE_URL,
+            additional_context=ADDITIONAL_CONTEXT,
+        )
+
+    def test_tampered_context_prevents_submission(self):
+        token = make_context_token(self.user) + "modified"
+
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": token,
+            },
+        )
+
+        self.assertContains(
+            response,
+            "The original page context has expired or is invalid.",
+        )
+
+        self.assertTrue(response.context["context_invalid"])
+
+        self.service.submit_request.assert_not_called()
+
+        self.assertNotIn(
+            "wagtail_jira_support_confirmation",
+            self.client.session,
+        )
+
+    def test_failed_submission_preserves_context(self):
+        token = make_context_token(self.user)
+
+        self.service.submit_request.side_effect = JiraUserNotFoundError(
+            "Account not found."
+        )
+
+        response = self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": token,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["context_token"],
+            token,
+        )
+
+        self.assertEqual(
+            response.context["source_url"],
+            SOURCE_URL,
+        )
+
+        self.assertEqual(
+            response.context["additional_context"],
+            ADDITIONAL_CONTEXT,
+        )
+
+    def test_confirmation_does_not_store_diagnostic_context(self):
+        token = make_context_token(self.user)
+
+        self.client.post(
+            self.url,
+            {
+                **VALID_FORM_DATA,
+                "context": token,
+            },
+        )
+
+        result = self.client.session["wagtail_jira_support_confirmation"]
+
+        self.assertEqual(result["issue_key"], "WD-123")
+
+        for field in (
+            "source_url",
+            "additional_context",
+            "context_token",
+        ):
+            self.assertNotIn(field, result)

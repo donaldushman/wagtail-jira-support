@@ -1,0 +1,11 @@
+{% extends "wagtailadmin/userbar/item_base.html" %}
+{% load i18n wagtailadmin_tags %}
+
+{% block item_content %}
+    <a href="{% build_absolute_url support_url %}"
+       target="_parent"
+       role="menuitem">
+        {% icon name="warning" classname="w-action-icon" %}
+        {% trans 'Report a problem' %}
+    </a>
+{% endblock %}

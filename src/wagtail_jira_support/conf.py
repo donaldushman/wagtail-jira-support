@@ -18,6 +18,9 @@ DEFAULTS = {
     "MENU_LABEL": "Request support",
     "MENU_ORDER": 10000,
     "SERVICE_DESKS": [],
+    "USERBAR_ENABLED": True,
+    "CONTEXT_MAX_AGE": 3600,
+    "CONTEXT_PROVIDER": None,
 }
 
 
@@ -121,3 +124,9 @@ def validate_settings(config=None):
             raise JiraConfigurationError(
                 f"Service desk {desk_id} default_fields must be a dictionary."
             )
+
+    for key in ("TIMEOUT", "CACHE_TIMEOUT", "CONTEXT_MAX_AGE"):
+        value = config[key]
+
+        if type(value) is not int or value <= 0:
+            raise JiraConfigurationError(f"{key} must be a positive integer.")

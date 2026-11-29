@@ -1,10 +1,13 @@
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core import signing
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from wagtail_jira_support.context import CONTEXT_SALT
 from wagtail_jira_support.exceptions import JiraConnectionError
 
 VALID_CONFIG = {
@@ -256,3 +259,148 @@ class SupportIndexTests(TestCase):
             response,
             f'href="{salesforce_url}"',
         )
+
+    def make_context_token(self, user_id=None):
+        if user_id is None:
+            user_id = self.authorized_user.pk
+
+        return signing.dumps(
+            {
+                "source_url": "https://example.com/events/",
+                "user_id": str(user_id),
+                "additional_context": {
+                    "Salesforce context": {
+                        "Record ID": "TEST-123",
+                    },
+                },
+            },
+            salt=CONTEXT_SALT,
+        )
+
+    def test_signed_context_is_preserved(self):
+        self.client.force_login(self.authorized_user)
+
+        token = self.make_context_token()
+
+        response = self.client.get(
+            self.url,
+            {"context": token},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.context["source_url"],
+            "https://example.com/events/",
+        )
+
+        self.assertEqual(
+            response.context["context_token"],
+            token,
+        )
+
+        self.assertEqual(
+            response.context["additional_context"],
+            {
+                "Salesforce context": {
+                    "Record ID": "TEST-123",
+                },
+            },
+        )
+
+    def test_source_url_is_displayed(self):
+        self.client.force_login(self.authorized_user)
+
+        response = self.client.get(
+            self.url,
+            {"context": self.make_context_token()},
+        )
+
+        self.assertContains(
+            response,
+            "https://example.com/events/",
+        )
+
+    def test_request_type_links_preserve_context(self):
+        self.client.force_login(self.authorized_user)
+
+        token = self.make_context_token()
+
+        response = self.client.get(
+            self.url,
+            {"context": token},
+        )
+
+        query = urlencode({"context": token})
+
+        for desk_id, request_type_id in ((12, 100), (52, 200)):
+            with self.subTest(
+                desk_id=desk_id,
+                request_type_id=request_type_id,
+            ):
+                request_url = reverse(
+                    "wagtail_jira_support:request",
+                    args=[desk_id, request_type_id],
+                )
+
+                self.assertContains(
+                    response,
+                    f'href="{request_url}?{query}"',
+                )
+
+    def test_invalid_context_is_discarded(self):
+        self.client.force_login(self.authorized_user)
+
+        response = self.client.get(
+            self.url,
+            {"context": "invalid-token"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["source_url"], "")
+        self.assertEqual(response.context["context_token"], "")
+        self.assertEqual(response.context["additional_context"], {})
+
+        request_url = reverse(
+            "wagtail_jira_support:request",
+            args=[12, 100],
+        )
+
+        self.assertContains(
+            response,
+            f'href="{request_url}"',
+        )
+
+        self.assertNotContains(response, "invalid-token")
+
+    def test_context_belonging_to_another_user_is_discarded(self):
+        self.client.force_login(self.authorized_user)
+
+        token = self.make_context_token(
+            user_id=self.unauthorized_user.pk,
+        )
+
+        response = self.client.get(
+            self.url,
+            {"context": token},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["source_url"], "")
+        self.assertEqual(response.context["context_token"], "")
+        self.assertEqual(response.context["additional_context"], {})
+
+    def test_request_type_metadata_is_not_modified(self):
+        self.client.force_login(self.authorized_user)
+
+        self.client.get(
+            self.url,
+            {"context": self.make_context_token()},
+        )
+
+        for request_types in REQUEST_TYPES.values():
+            for request_type in request_types:
+                self.assertNotIn(
+                    "support_url",
+                    request_type,
+                )

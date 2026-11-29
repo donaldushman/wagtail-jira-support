@@ -4,8 +4,10 @@ from django.core.exceptions import PermissionDenied
 from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.urls import reverse
 
+from wagtail_jira_support.userbar import JiraSupportUserbarItem
 from wagtail_jira_support.views import index
 from wagtail_jira_support.wagtail_hooks import (
+    add_jira_support_userbar_item,
     register_jira_support_menu_item,
 )
 
@@ -90,3 +92,166 @@ class SupportMenuTests(SimpleTestCase):
 
         with self.assertRaises(PermissionDenied):
             index(self.request)
+
+
+@override_settings(
+    WAGTAIL_JIRA_SUPPORT={
+        "ENABLED": True,
+        "USERBAR_ENABLED": True,
+    }
+)
+class SupportUserbarHookTests(SimpleTestCase):
+    """Tests for contextual support item registration."""
+
+    def setUp(self):
+        self.request = RequestFactory().get("/events/")
+
+        self.request.user = Mock(
+            pk=123,
+            is_authenticated=True,
+            is_active=True,
+        )
+
+        self.request.user.has_perm.return_value = True
+
+        self.page = Mock()
+        self.items = []
+
+    def test_userbar_item_is_added_for_authorized_user(self):
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            self.page,
+        )
+
+        self.assertEqual(len(self.items), 1)
+
+        self.assertIsInstance(
+            self.items[0],
+            JiraSupportUserbarItem,
+        )
+
+        self.request.user.has_perm.assert_called_once_with(
+            "wagtailadmin.access_admin",
+        )
+
+    def test_wagtail_page_is_passed_to_userbar_item(self):
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            self.page,
+        )
+
+        self.assertIs(
+            self.items[0].page,
+            self.page,
+        )
+
+    def test_userbar_item_supports_non_wagtail_pages(self):
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            None,
+        )
+
+        self.assertEqual(len(self.items), 1)
+        self.assertIsNone(self.items[0].page)
+
+    def test_existing_userbar_items_are_preserved(self):
+        existing_item = Mock()
+        self.items.append(existing_item)
+
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            self.page,
+        )
+
+        self.assertEqual(len(self.items), 2)
+        self.assertIs(self.items[0], existing_item)
+
+        self.assertIsInstance(
+            self.items[1],
+            JiraSupportUserbarItem,
+        )
+
+    @override_settings(
+        WAGTAIL_JIRA_SUPPORT={
+            "ENABLED": False,
+            "USERBAR_ENABLED": True,
+        }
+    )
+    def test_userbar_item_is_not_added_when_package_disabled(self):
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            self.page,
+        )
+
+        self.assertEqual(self.items, [])
+        self.request.user.has_perm.assert_not_called()
+
+    @override_settings(
+        WAGTAIL_JIRA_SUPPORT={
+            "ENABLED": True,
+            "USERBAR_ENABLED": False,
+        }
+    )
+    def test_userbar_item_is_not_added_when_userbar_disabled(self):
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            self.page,
+        )
+
+        self.assertEqual(self.items, [])
+        self.request.user.has_perm.assert_not_called()
+
+    @override_settings(WAGTAIL_JIRA_SUPPORT={"ENABLED": True})
+    def test_userbar_is_enabled_by_default(self):
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            self.page,
+        )
+
+        self.assertEqual(len(self.items), 1)
+
+    def test_userbar_item_is_not_added_for_anonymous_user(self):
+        self.request.user.is_authenticated = False
+
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            self.page,
+        )
+
+        self.assertEqual(self.items, [])
+        self.request.user.has_perm.assert_not_called()
+
+    def test_userbar_item_is_not_added_for_inactive_user(self):
+        self.request.user.is_active = False
+
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            self.page,
+        )
+
+        self.assertEqual(self.items, [])
+        self.request.user.has_perm.assert_not_called()
+
+    def test_userbar_item_is_not_added_for_unauthorized_user(self):
+        self.request.user.has_perm.return_value = False
+
+        add_jira_support_userbar_item(
+            self.request,
+            self.items,
+            self.page,
+        )
+
+        self.assertEqual(self.items, [])
+
+        self.request.user.has_perm.assert_called_once_with(
+            "wagtailadmin.access_admin",
+        )

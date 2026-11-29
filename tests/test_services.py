@@ -306,3 +306,386 @@ class JiraSupportServiceTests(SimpleTestCase):
         self.assertNotEqual(original, changed)
         self.assertNotIn("different-token", changed)
         self.assertNotIn("test-token", original)
+
+    def configure_context_fields(self):
+        """Configure optional Jira fields for contextual requests."""
+        desk = self.service.config["SERVICE_DESKS"][0]
+
+        desk.update(
+            {
+                "default_fields": {
+                    "customfield_10078": {"id": "10172"},
+                },
+                "url_field": "customfield_10080",
+                "billing_code_field": "customfield_10093",
+            }
+        )
+
+        self.client.get_request_type_fields.return_value = {
+            **REQUEST_TYPE_FIELDS,
+            "requestTypeFields": [
+                *REQUEST_TYPE_FIELDS["requestTypeFields"],
+                {
+                    "fieldId": "customfield_10078",
+                    "name": "Website / Application",
+                    "required": True,
+                },
+                {
+                    "fieldId": "customfield_10080",
+                    "name": "URL",
+                    "required": False,
+                },
+                {
+                    "fieldId": "customfield_10093",
+                    "name": "Billing Code",
+                    "required": False,
+                },
+            ],
+        }
+
+    def test_prepare_request_includes_additional_context(self):
+        payload = self.service.prepare_request(
+            service_desk_id="12",
+            request_type_id="100",
+            summary="Example problem",
+            description="Something is not working.",
+            source_url="https://example.com/events/",
+            additional_context={
+                "Salesforce context": {
+                    "Object": "Training Event",
+                    "Record ID": "TEST-123",
+                    "Record name": "Example training",
+                },
+                "Wagtail context": {
+                    "Page ID": 298,
+                    "Page title": "Events",
+                },
+            },
+        )
+
+        self.assertEqual(
+            payload,
+            {
+                "serviceDeskId": "12",
+                "requestTypeId": "100",
+                "requestFieldValues": {
+                    "summary": "Example problem",
+                    "description": (
+                        "Something is not working.\n"
+                        "\n"
+                        "---\n"
+                        "Application context\n"
+                        "\n"
+                        "Application: Example Website\n"
+                        "Source URL: https://example.com/events/\n"
+                        "\n"
+                        "Salesforce context\n"
+                        "\n"
+                        "Object: Training Event\n"
+                        "Record ID: TEST-123\n"
+                        "Record name: Example training\n"
+                        "\n"
+                        "Wagtail context\n"
+                        "\n"
+                        "Page ID: 298\n"
+                        "Page title: Events"
+                    ),
+                },
+            },
+        )
+
+        self.client.create_request.assert_not_called()
+
+    def test_context_coexists_with_configured_fields(self):
+        self.configure_context_fields()
+
+        payload = self.service.prepare_request(
+            service_desk_id="12",
+            request_type_id="100",
+            summary="Example problem",
+            description="Something is not working.",
+            billing_code="ABC-123",
+            source_url="https://example.com/events/",
+            additional_context={
+                "Salesforce context": {
+                    "Record ID": "TEST-123",
+                },
+            },
+        )
+
+        fields = payload["requestFieldValues"]
+
+        self.assertEqual(
+            fields["customfield_10078"],
+            {"id": "10172"},
+        )
+
+        self.assertEqual(
+            fields["customfield_10080"],
+            "https://example.com/events/",
+        )
+
+        self.assertEqual(
+            fields["customfield_10093"],
+            "ABC-123",
+        )
+
+        self.assertIn(
+            "Source URL: https://example.com/events/",
+            fields["description"],
+        )
+
+        self.assertIn(
+            "Record ID: TEST-123",
+            fields["description"],
+        )
+
+        self.assertEqual(
+            set(fields),
+            {
+                "summary",
+                "description",
+                "customfield_10078",
+                "customfield_10080",
+                "customfield_10093",
+            },
+        )
+
+    def test_source_url_is_sanitized_in_all_payload_fields(self):
+        self.configure_context_fields()
+
+        payload = self.service.prepare_request(
+            service_desk_id="12",
+            request_type_id="100",
+            summary="Example problem",
+            description="Something is not working.",
+            source_url=("https://example.com/events/?token=sensitive-value#example"),
+        )
+
+        fields = payload["requestFieldValues"]
+
+        self.assertEqual(
+            fields["customfield_10080"],
+            "https://example.com/events/",
+        )
+
+        self.assertIn(
+            "Source URL: https://example.com/events/",
+            fields["description"],
+        )
+
+        self.assertNotIn(
+            "sensitive-value",
+            fields["description"],
+        )
+
+        self.assertNotIn(
+            "#example",
+            fields["description"],
+        )
+
+    def test_invalid_source_url_is_excluded_from_payload(self):
+        self.configure_context_fields()
+
+        payload = self.service.prepare_request(
+            service_desk_id="12",
+            request_type_id="100",
+            summary="Example problem",
+            description="Something is not working.",
+            source_url="https://user:secret@example.com/events/",
+        )
+
+        fields = payload["requestFieldValues"]
+
+        self.assertNotIn("customfield_10080", fields)
+        self.assertNotIn("Source URL:", fields["description"])
+        self.assertNotIn("secret", fields["description"])
+
+    def test_invalid_additional_context_is_excluded(self):
+        payload = self.service.prepare_request(
+            service_desk_id="12",
+            request_type_id="100",
+            summary="Example problem",
+            description="Something is not working.",
+            additional_context={
+                "Salesforce context": {
+                    "Record ID": "TEST-123",
+                    "Invalid dictionary": {
+                        "value": "discard-me",
+                    },
+                    "Invalid list": ["discard-me"],
+                    "Empty value": "",
+                    "Oversized value": "x" * 501,
+                },
+                "Invalid section": "discard-me",
+                "Empty section": {},
+            },
+        )
+
+        description = payload["requestFieldValues"]["description"]
+
+        self.assertIn("Salesforce context", description)
+        self.assertIn("Record ID: TEST-123", description)
+
+        for invalid_value in (
+            "Invalid dictionary",
+            "Invalid list",
+            "Empty value",
+            "Oversized value",
+            "Invalid section",
+            "Empty section",
+            "discard-me",
+        ):
+            with self.subTest(value=invalid_value):
+                self.assertNotIn(invalid_value, description)
+
+    def test_context_cannot_override_request_fields(self):
+        self.configure_context_fields()
+
+        payload = self.service.prepare_request(
+            service_desk_id="12",
+            request_type_id="100",
+            summary="Original summary",
+            description="Original description.",
+            billing_code="ABC-123",
+            source_url="https://example.com/events/",
+            additional_context={
+                "Diagnostic context": {
+                    "summary": "Different summary",
+                    "description": "Different description",
+                    "customfield_10078": "Different application",
+                    "customfield_10080": "Different URL",
+                    "customfield_10093": "Different billing code",
+                    "raiseOnBehalfOf": "Different account",
+                },
+            },
+        )
+
+        fields = payload["requestFieldValues"]
+
+        self.assertEqual(
+            fields["summary"],
+            "Original summary",
+        )
+
+        self.assertTrue(fields["description"].startswith("Original description."))
+
+        self.assertEqual(
+            fields["customfield_10078"],
+            {"id": "10172"},
+        )
+
+        self.assertEqual(
+            fields["customfield_10080"],
+            "https://example.com/events/",
+        )
+
+        self.assertEqual(
+            fields["customfield_10093"],
+            "ABC-123",
+        )
+
+        self.assertNotIn("raiseOnBehalfOf", fields)
+        self.assertNotIn("raiseOnBehalfOf", payload)
+
+    def test_empty_context_preserves_existing_description(self):
+        expected = self.service.prepare_request(
+            service_desk_id="12",
+            request_type_id="100",
+            summary="Example problem",
+            description="Something is not working.",
+        )
+
+        for additional_context in (None, {}, {"Empty section": {}}):
+            with self.subTest(
+                additional_context=additional_context,
+            ):
+                payload = self.service.prepare_request(
+                    service_desk_id="12",
+                    request_type_id="100",
+                    summary="Example problem",
+                    description="Something is not working.",
+                    additional_context=additional_context,
+                )
+
+                self.assertEqual(payload, expected)
+
+    def test_submit_request_sends_complete_context_to_jira(self):
+        self.configure_context_fields()
+
+        self.client.search_users.return_value = [
+            {
+                "accountId": "example-account-id",
+                "emailAddress": "editor@example.com",
+                "active": True,
+            },
+        ]
+
+        self.client.create_request.return_value = {
+            "issueKey": "WD-123",
+            "issueId": "12345",
+            "_links": {
+                "web": (
+                    "https://example.atlassian.net/"
+                    "servicedesk/customer/portal/12/WD-123"
+                ),
+            },
+        }
+
+        result = self.service.submit_request(
+            service_desk_id="12",
+            request_type_id="100",
+            requester_email="editor@example.com",
+            summary="Example problem",
+            description="Something is not working.",
+            billing_code="ABC-123",
+            source_url="https://example.com/events/",
+            additional_context={
+                "Salesforce context": {
+                    "Object": "Training Event",
+                    "Record ID": "TEST-123",
+                },
+            },
+        )
+
+        self.client.search_users.assert_called_once_with(
+            "editor@example.com",
+        )
+
+        self.client.create_request.assert_called_once_with(
+            service_desk_id="12",
+            request_type_id="100",
+            raise_on_behalf_of="example-account-id",
+            fields={
+                "summary": "Example problem",
+                "description": (
+                    "Something is not working.\n"
+                    "\n"
+                    "---\n"
+                    "Application context\n"
+                    "\n"
+                    "Application: Example Website\n"
+                    "Source URL: https://example.com/events/\n"
+                    "\n"
+                    "Salesforce context\n"
+                    "\n"
+                    "Object: Training Event\n"
+                    "Record ID: TEST-123"
+                ),
+                "customfield_10078": {"id": "10172"},
+                "customfield_10080": "https://example.com/events/",
+                "customfield_10093": "ABC-123",
+            },
+        )
+
+        self.assertEqual(
+            result,
+            {
+                "issue_key": "WD-123",
+                "issue_id": "12345",
+                "portal_url": (
+                    "https://example.atlassian.net/"
+                    "servicedesk/customer/portal/12/WD-123"
+                ),
+            },
+        )

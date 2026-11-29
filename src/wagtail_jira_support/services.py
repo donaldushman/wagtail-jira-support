@@ -218,6 +218,7 @@ class JiraSupportService:
         description,
         billing_code="",
         source_url="",
+        additional_context=None,
     ):
         """Validate and prepare a support request without submitting it."""
         service_desk_id = str(service_desk_id)
@@ -269,6 +270,7 @@ class JiraSupportService:
             application_name=self.config["APPLICATION_NAME"],
             environment=self.config["ENVIRONMENT"],
             source_url=source_url,
+            additional_context=additional_context,
         )
 
         # Populate the optional URL field when available.
@@ -378,6 +380,7 @@ class JiraSupportService:
         description,
         billing_code="",
         source_url="",
+        additional_context=None,
     ):
         """Submit a validated support request on behalf of a requester."""
         payload = self.prepare_request(
@@ -387,6 +390,7 @@ class JiraSupportService:
             description=description,
             billing_code=billing_code,
             source_url=source_url,
+            additional_context=additional_context,
         )
 
         metadata = self.get_request_type_fields(

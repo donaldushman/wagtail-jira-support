@@ -12,8 +12,8 @@
     <div class="nice-padding">
 
         <p>
-            <a href="{% url 'wagtail_jira_support:index' %}">
-                < All support options
+            <a href="{% url 'wagtail_jira_support:index' %}{% if context_token %}?context={{ context_token|urlencode }}{% endif %}">
+                &larr; All support options
             </a>
         </p>
 
@@ -61,6 +61,12 @@
 
                 {% csrf_token %}
 
+                {% if context_token %}
+                    <input type="hidden"
+                        name="context"
+                        value="{{ context_token }}">
+                {% endif %}
+
                 {{ form.non_field_errors }}
 
                 <ul class="fields">
@@ -83,26 +89,54 @@
                     </p>
                 {% endif %}
 
-                <section class="w-mt-6 w-mb-6">
+                <div class="w-mt-6 w-mb-6 w-p-4 w-border w-border-border-furniture w-rounded">
+                <details>
+                    <summary class="w-font-semibold w-cursor-pointer"
+                            style="display: list-item;">
+                        Diagnostic information
+                    </summary>
 
-                    <h3>Application context</h3>
+                    <div class="w-mt-4">
+                        <section class="w-mb-6">
+                            <h3>Application context</h3>
 
-                    <dl>
-                        <dt>Application</dt>
-                        <dd>{{ application_name }}</dd>
+                            <dl>
+                                <dt>Application</dt>
+                                <dd>{{ application_name }}</dd>
 
-                        {% if environment %}
-                            <dt>Environment</dt>
-                            <dd>{{ environment }}</dd>
-                        {% endif %}
-                    </dl>
+                                {% if environment %}
+                                    <dt>Environment</dt>
+                                    <dd>{{ environment }}</dd>
+                                {% endif %}
 
-                    <p class="help">
-                        Application information will automatically
-                        be included with your support request.
-                    </p>
+                                {% if source_url %}
+                                    <dt>Source URL</dt>
+                                    <dd>{{ source_url }}</dd>
+                                {% endif %}
+                            </dl>
+                        </section>
 
-                </section>
+                        {% for section, fields in additional_context.items %}
+                            <section class="w-mb-6">
+                                <h3>{{ section }}</h3>
+
+                                <dl>
+                                    {% for label, value in fields.items %}
+                                        <dt>{{ label }}</dt>
+                                        <dd>{{ value }}</dd>
+                                    {% endfor %}
+                                </dl>
+                            </section>
+                        {% endfor %}
+                    </div>
+                </details>
+
+                <p class="help w-mt-2 w-mb-0">
+                    Automatically collected application and record
+                    information will be included with your request.
+                </p>
+            </div>
+            <div class="w-mt-6">
 
                 {% if not submission_enabled %}
                     <p class="help">
@@ -129,6 +163,7 @@
                         Cancel
                     {% endif %}
                 </a>
+            </div>
 
             </form>
 
