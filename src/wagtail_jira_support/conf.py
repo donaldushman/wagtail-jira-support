@@ -21,6 +21,8 @@ DEFAULTS = {
     "USERBAR_ENABLED": True,
     "CONTEXT_MAX_AGE": 3600,
     "CONTEXT_PROVIDER": None,
+    "SUBMISSION_TOKEN_MAX_AGE": 86400,
+    "SUBMISSION_RETENTION_DAYS": 7,
 }
 
 
@@ -43,16 +45,31 @@ def is_enabled():
     return get_settings()["ENABLED"]
 
 
+def is_valid_jira_id(value):
+    """Return whether a value is a canonical numeric Jira ID."""
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= 32
+        and value.isascii()
+        and value.isdigit()
+        and not value.startswith("0")
+    )
+
+
 def validate_settings(config=None):
     """Validate the package configuration."""
     if config is None:
         config = get_settings()
 
+    if type(config["ENABLED"]) is not bool:
+        raise JiraConfigurationError("ENABLED must be a boolean.")
+
     if not config["ENABLED"]:
         return
 
-    if not isinstance(config["SUBMISSION_ENABLED"], bool):
-        raise JiraConfigurationError("SUBMISSION_ENABLED must be a boolean.")
+    for key in ("SUBMISSION_ENABLED", "USERBAR_ENABLED"):
+        if type(config[key]) is not bool:
+            raise JiraConfigurationError(f"{key} must be a boolean.")
 
     required_settings = (
         "BASE_URL",
@@ -66,7 +83,29 @@ def validate_settings(config=None):
         if not config.get(key):
             raise JiraConfigurationError(f"WAGTAIL_JIRA_SUPPORT requires {key}.")
 
-    parsed_url = urlsplit(config["BASE_URL"])
+    for key in (
+        "BASE_URL",
+        "EMAIL",
+        "API_TOKEN",
+        "APPLICATION_NAME",
+        "MENU_LABEL",
+    ):
+        value = config[key]
+
+        if not isinstance(value, str) or not value.strip():
+            raise JiraConfigurationError(f"{key} must be a non-empty string.")
+
+    if not isinstance(config["ENVIRONMENT"], str):
+        raise JiraConfigurationError("ENVIRONMENT must be a string.")
+
+    if len(config["APPLICATION_NAME"]) > 255:
+        raise JiraConfigurationError("APPLICATION_NAME cannot exceed 255 characters.")
+
+    try:
+        parsed_url = urlsplit(config["BASE_URL"])
+        port = parsed_url.port
+    except ValueError:
+        raise JiraConfigurationError("BASE_URL must be a valid HTTPS URL.") from None
 
     if (
         parsed_url.scheme != "https"
@@ -75,14 +114,42 @@ def validate_settings(config=None):
         or parsed_url.password is not None
         or parsed_url.query
         or parsed_url.fragment
+        or parsed_url.path not in ("", "/")
+        or port == 0
+        or any(char.isspace() for char in config["BASE_URL"])
     ):
         raise JiraConfigurationError("BASE_URL must be a valid HTTPS URL.")
 
-    for key in ("TIMEOUT", "CACHE_TIMEOUT"):
+    for key in (
+        "TIMEOUT",
+        "CACHE_TIMEOUT",
+        "CONTEXT_MAX_AGE",
+        "SUBMISSION_TOKEN_MAX_AGE",
+        "SUBMISSION_RETENTION_DAYS",
+    ):
         value = config[key]
 
         if type(value) is not int or value <= 0:
             raise JiraConfigurationError(f"{key} must be a positive integer.")
+
+    if type(config["MENU_ORDER"]) is not int:
+        raise JiraConfigurationError("MENU_ORDER must be an integer.")
+
+    retention_seconds = config["SUBMISSION_RETENTION_DAYS"] * 86400
+
+    if retention_seconds <= config["SUBMISSION_TOKEN_MAX_AGE"]:
+        raise JiraConfigurationError(
+            "SUBMISSION_RETENTION_DAYS must exceed SUBMISSION_TOKEN_MAX_AGE."
+        )
+
+    provider = config["CONTEXT_PROVIDER"]
+
+    if provider is not None and (
+        not isinstance(provider, str) or not provider.strip() or "." not in provider
+    ):
+        raise JiraConfigurationError(
+            "CONTEXT_PROVIDER must be a dotted import path or None."
+        )
 
     service_desks = config["SERVICE_DESKS"]
 
@@ -97,7 +164,7 @@ def validate_settings(config=None):
 
         desk_id = desk.get("id")
 
-        if not isinstance(desk_id, str) or not desk_id.isdigit():
+        if not is_valid_jira_id(desk_id):
             raise JiraConfigurationError(
                 "Each service desk requires a numeric string ID."
             )
@@ -112,21 +179,66 @@ def validate_settings(config=None):
         if (
             not isinstance(request_types, list)
             or not request_types
-            or not all(
-                isinstance(value, str) and value.isdigit() for value in request_types
-            )
+            or not all(is_valid_jira_id(value) for value in request_types)
         ):
             raise JiraConfigurationError(
                 f"Service desk {desk_id} requires valid request type IDs."
             )
 
-        if not isinstance(desk.get("default_fields", {}), dict):
+        if len(request_types) != len(set(request_types)):
+            raise JiraConfigurationError(
+                f"Service desk {desk_id} contains duplicate request type IDs."
+            )
+
+        default_fields = desk.get("default_fields", {})
+
+        if not isinstance(default_fields, dict):
             raise JiraConfigurationError(
                 f"Service desk {desk_id} default_fields must be a dictionary."
             )
 
-    for key in ("TIMEOUT", "CACHE_TIMEOUT", "CONTEXT_MAX_AGE"):
-        value = config[key]
+        reserved_fields = {
+            "summary",
+            "description",
+            "raiseOnBehalfOf",
+        }
 
-        if type(value) is not int or value <= 0:
-            raise JiraConfigurationError(f"{key} must be a positive integer.")
+        for field_id in default_fields:
+            if (
+                not isinstance(field_id, str)
+                or not field_id.strip()
+                or field_id in reserved_fields
+            ):
+                raise JiraConfigurationError(
+                    f"Service desk {desk_id} contains an invalid default field."
+                )
+
+        mapped_fields = set()
+
+        for key in ("url_field", "billing_code_field"):
+            field_id = desk.get(key)
+
+            if field_id is None:
+                continue
+
+            if (
+                not isinstance(field_id, str)
+                or not field_id.strip()
+                or field_id in reserved_fields
+            ):
+                raise JiraConfigurationError(
+                    f"Service desk {desk_id} has an invalid {key}."
+                )
+
+            if field_id in mapped_fields:
+                raise JiraConfigurationError(
+                    f"Service desk {desk_id} contains duplicate field mappings."
+                )
+
+            if field_id in default_fields:
+                raise JiraConfigurationError(
+                    f"Service desk {desk_id} maps a field that also "
+                    "has a configured default."
+                )
+
+            mapped_fields.add(field_id)

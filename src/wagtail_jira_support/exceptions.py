@@ -44,3 +44,11 @@ class JiraUserAmbiguousError(JiraSupportError):
 
 class JiraSubmissionUncertainError(JiraSupportError):
     """The outcome of a Jira request submission could not be confirmed."""
+
+
+class JiraSubmissionTokenError(JiraSupportError):
+    """A submission token is missing, expired, or invalid."""
+
+
+class JiraSubmissionStateError(JiraSupportError):
+    """Unable to safely manage a support submission."""

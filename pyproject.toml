@@ -56,3 +56,6 @@ target-version = "py312"
 [tool.coverage.run]
 source = ["wagtail_jira_support"]
 branch = true
+
+[tool.ruff.lint.per-file-ignores]
+"**/migrations/*.py" = ["RUF012"]
