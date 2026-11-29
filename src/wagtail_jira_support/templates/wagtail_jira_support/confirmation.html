@@ -7,6 +7,16 @@
     {% include "wagtailadmin/shared/header.html" with title=page_title icon="help" %}
 
     <div class="nice-padding">
+        {% if error %}
+            <div role="alert">
+                <p>{{ error }}</p>
+            </div>
+
+            <a href="{% url 'wagtail_jira_support:index' %}"
+            class="button button-secondary">
+                Return to support options
+            </a>
+        {% else %}
 
         <h2>Support request submitted</h2>
 
@@ -52,6 +62,6 @@
            class="button button-secondary">
             Return to support options
         </a>
-
+{% endif %}
     </div>
 {% endblock %}

@@ -1,7 +1,15 @@
+from urllib.parse import urlencode
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 from django.urls import reverse
+
+from wagtail_jira_support.models import SupportSubmission
+from wagtail_jira_support.submissions import (
+    create_submission_token,
+    resolve_submission_token,
+)
 
 VALID_CONFIG = {
     "ENABLED": True,
@@ -57,25 +65,25 @@ class ConfirmationViewTests(TestCase):
 
         self.client.force_login(self.user)
 
-    def store_confirmation(self, **overrides):
-        result = {
-            "user_id": str(self.user.pk),
-            "issue_key": "WD-123",
-            "portal_url": (
+    def store_confirmation(self, user=None):
+        user = user or self.user
+        token = create_submission_token(user, "12", "100")
+        data = resolve_submission_token(user, token)
+        SupportSubmission.objects.create(
+            pk=data["submission_id"],
+            user_id=str(user.pk),
+            service_desk_id="12",
+            request_type_id="100",
+            status=SupportSubmission.Status.COMPLETED,
+            issue_key="WD-123",
+            portal_url=(
                 "https://example.atlassian.net/servicedesk/customer/portal/12/WD-123"
             ),
-            "service_desk": "Website Development",
-            "request_type": "Report a website problem",
-            "application_name": "Example Website",
-        }
-
-        result.update(overrides)
-
-        session = self.client.session
-
-        session["wagtail_jira_support_confirmation"] = result
-
-        session.save()
+            service_desk_name="Website Development",
+            request_type_name="Report a website problem",
+            application_name="Example Website",
+        )
+        return f"{self.url}?{urlencode({'submission': token})}"
 
     def test_confirmation_url(self):
         self.assertEqual(
@@ -83,7 +91,7 @@ class ConfirmationViewTests(TestCase):
             "/admin/jira-support/confirmation/",
         )
 
-    def test_confirmation_without_session_redirects(self):
+    def test_confirmation_without_token_redirects(self):
         response = self.client.get(self.url)
 
         self.assertRedirects(
@@ -93,9 +101,9 @@ class ConfirmationViewTests(TestCase):
         )
 
     def test_confirmation_uses_correct_template(self):
-        self.store_confirmation()
+        url = self.store_confirmation()
 
-        response = self.client.get(self.url)
+        response = self.client.get(url)
 
         self.assertTemplateUsed(
             response,
@@ -103,9 +111,9 @@ class ConfirmationViewTests(TestCase):
         )
 
     def test_confirmation_displays_request_details(self):
-        self.store_confirmation()
+        url = self.store_confirmation()
 
-        response = self.client.get(self.url)
+        response = self.client.get(url)
 
         for value in (
             "WD-123",
@@ -116,9 +124,9 @@ class ConfirmationViewTests(TestCase):
             self.assertContains(response, value)
 
     def test_confirmation_displays_return_link(self):
-        self.store_confirmation()
+        url = self.store_confirmation()
 
-        response = self.client.get(self.url)
+        response = self.client.get(url)
 
         self.assertContains(
             response,
@@ -126,9 +134,9 @@ class ConfirmationViewTests(TestCase):
         )
 
     def test_confirmation_belonging_to_another_user(self):
-        self.store_confirmation(user_id=str(self.other_user.pk))
+        url = self.store_confirmation(user=self.other_user)
 
-        response = self.client.get(self.url)
+        response = self.client.get(url)
 
         self.assertRedirects(
             response,
@@ -136,7 +144,7 @@ class ConfirmationViewTests(TestCase):
             fetch_redirect_response=False,
         )
 
-    def test_invalid_confirmation_session_data(self):
+    def test_legacy_confirmation_session_data_is_ignored(self):
         session = self.client.session
 
         session["wagtail_jira_support_confirmation"] = "invalid"
@@ -152,16 +160,18 @@ class ConfirmationViewTests(TestCase):
         )
 
     def test_anonymous_user_cannot_access_confirmation(self):
+        url = self.store_confirmation()
         self.client.logout()
 
-        response = self.client.get(self.url)
+        response = self.client.get(url)
 
         self.assertEqual(response.status_code, 302)
 
     def test_unauthorized_user_cannot_access_confirmation(self):
+        url = self.store_confirmation()
         self.client.force_login(self.unauthorized_user)
 
-        response = self.client.get(self.url)
+        response = self.client.get(url)
 
         self.assertIn(response.status_code, (302, 403))
 
@@ -177,9 +187,9 @@ class ConfirmationViewTests(TestCase):
         self.assertEqual(response.status_code, 405)
 
     def test_confirmation_persists_after_refresh(self):
-        self.store_confirmation()
+        url = self.store_confirmation()
 
         for _ in range(3):
-            response = self.client.get(self.url)
+            response = self.client.get(url)
 
             self.assertContains(response, "WD-123")

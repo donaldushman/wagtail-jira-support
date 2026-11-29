@@ -15,9 +15,16 @@ from wagtail_jira_support.exceptions import (
     JiraRequestTypeNotFoundError,
     JiraRequestValidationError,
     JiraServiceDeskNotFoundError,
+    JiraSubmissionStateError,
+    JiraSubmissionTokenError,
     JiraSubmissionUncertainError,
     JiraUserAmbiguousError,
     JiraUserNotFoundError,
+)
+from wagtail_jira_support.models import SupportSubmission
+from wagtail_jira_support.submissions import (
+    create_submission_token,
+    resolve_submission_token,
 )
 
 VALID_CONFIG = {
@@ -785,8 +792,6 @@ class SupportSubmissionViewTests(TestCase):
             args=[12, 100],
         )
 
-        self.confirmation_url = reverse("wagtail_jira_support:confirmation")
-
         patcher = patch("wagtail_jira_support.views.JiraSupportService")
 
         self.service_class = patcher.start()
@@ -815,6 +820,19 @@ class SupportSubmissionViewTests(TestCase):
         }
 
         self.client.force_login(self.user)
+        self.submission_token = create_submission_token(self.user, "12", "100")
+        self.submission_data = {
+            **VALID_FORM_DATA,
+            "submission_token": self.submission_token,
+        }
+        self.submission_id = resolve_submission_token(self.user, self.submission_token)[
+            "submission_id"
+        ]
+        self.confirmation_url = (
+            reverse("wagtail_jira_support:confirmation")
+            + "?"
+            + urlencode({"submission": self.submission_token})
+        )
 
     def test_submission_button_is_displayed(self):
         response = self.client.get(self.url)
@@ -848,7 +866,9 @@ class SupportSubmissionViewTests(TestCase):
         self.service.submit_request.assert_not_called()
 
     def test_invalid_form_does_not_submit_request(self):
-        response = self.client.post(self.url, {})
+        response = self.client.post(
+            self.url, {"submission_token": self.submission_token}
+        )
 
         self.assertEqual(response.status_code, 200)
         self.service.submit_request.assert_not_called()
@@ -856,7 +876,7 @@ class SupportSubmissionViewTests(TestCase):
     def test_valid_form_submits_request(self):
         self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
         )
 
         self.service.submit_request.assert_called_once_with(
@@ -872,7 +892,7 @@ class SupportSubmissionViewTests(TestCase):
 
     def test_requester_cannot_be_overridden(self):
         data = {
-            **VALID_FORM_DATA,
+            **self.submission_data,
             "requester_email": "another@example.com",
             "raiseOnBehalfOf": "another-account",
         }
@@ -889,7 +909,7 @@ class SupportSubmissionViewTests(TestCase):
     def test_successful_submission_redirects(self):
         response = self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
         )
 
         self.assertRedirects(
@@ -900,21 +920,22 @@ class SupportSubmissionViewTests(TestCase):
     def test_successful_submission_stores_confirmation(self):
         self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
         )
 
-        result = self.client.session["wagtail_jira_support_confirmation"]
+        result = SupportSubmission.objects.filter(pk=self.submission_id).values().get()
 
+        self.assertEqual(result["status"], SupportSubmission.Status.COMPLETED)
         self.assertEqual(result["issue_key"], "WD-123")
         self.assertEqual(result["user_id"], str(self.user.pk))
 
         self.assertEqual(
-            result["service_desk"],
+            result["service_desk_name"],
             SERVICE_DESK["projectName"],
         )
 
         self.assertEqual(
-            result["request_type"],
+            result["request_type_name"],
             REQUEST_TYPE["name"],
         )
 
@@ -926,7 +947,7 @@ class SupportSubmissionViewTests(TestCase):
     def test_confirmation_displays_ticket_number(self):
         response = self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
             follow=True,
         )
 
@@ -940,7 +961,7 @@ class SupportSubmissionViewTests(TestCase):
     def test_confirmation_displays_portal_link(self):
         response = self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
             follow=True,
         )
 
@@ -959,7 +980,7 @@ class SupportSubmissionViewTests(TestCase):
 
         response = self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
             follow=True,
         )
 
@@ -973,7 +994,7 @@ class SupportSubmissionViewTests(TestCase):
     def test_refresh_does_not_create_duplicate_request(self):
         self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
             follow=True,
         )
 
@@ -991,7 +1012,7 @@ class SupportSubmissionViewTests(TestCase):
 
         response = self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
         )
 
         self.assertContains(
@@ -1006,7 +1027,7 @@ class SupportSubmissionViewTests(TestCase):
 
         response = self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
         )
 
         self.assertContains(
@@ -1021,7 +1042,7 @@ class SupportSubmissionViewTests(TestCase):
 
         response = self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
         )
 
         self.assertContains(
@@ -1040,7 +1061,7 @@ class SupportSubmissionViewTests(TestCase):
         ):
             response = self.client.post(
                 self.url,
-                VALID_FORM_DATA,
+                self.submission_data,
             )
 
         self.assertContains(
@@ -1059,7 +1080,7 @@ class SupportSubmissionViewTests(TestCase):
         ):
             response = self.client.post(
                 self.url,
-                VALID_FORM_DATA,
+                self.submission_data,
             )
 
         form = response.context["form"]
@@ -1080,7 +1101,7 @@ class SupportSubmissionViewTests(TestCase):
         ):
             response = self.client.post(
                 self.url,
-                VALID_FORM_DATA,
+                self.submission_data,
             )
 
         self.assertContains(
@@ -1101,7 +1122,7 @@ class SupportSubmissionViewTests(TestCase):
         ):
             response = self.client.post(
                 self.url,
-                VALID_FORM_DATA,
+                self.submission_data,
             )
 
         self.assertNotContains(
@@ -1116,13 +1137,10 @@ class SupportSubmissionViewTests(TestCase):
 
         self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
         )
 
-        self.assertNotIn(
-            "wagtail_jira_support_confirmation",
-            self.client.session,
-        )
+        self.assertFalse(SupportSubmission.objects.exists())
 
     @override_settings(
         WAGTAIL_JIRA_SUPPORT={
@@ -1133,10 +1151,11 @@ class SupportSubmissionViewTests(TestCase):
     def test_validation_mode_does_not_submit_request(self):
         response = self.client.post(
             self.url,
-            VALID_FORM_DATA,
+            self.submission_data,
         )
 
         self.assertTrue(response.context["prepared"])
+        self.assertFalse(SupportSubmission.objects.exists())
 
         self.service.prepare_request.assert_called_once()
         self.service.submit_request.assert_not_called()
@@ -1147,7 +1166,7 @@ class SupportSubmissionViewTests(TestCase):
         response = self.client.post(
             self.url,
             {
-                **VALID_FORM_DATA,
+                **self.submission_data,
                 "context": token,
             },
         )
@@ -1172,7 +1191,7 @@ class SupportSubmissionViewTests(TestCase):
         response = self.client.post(
             self.url,
             {
-                **VALID_FORM_DATA,
+                **self.submission_data,
                 "context": token,
                 "source_url": "https://other.example.com/",
                 "additional_context": "Untrusted context",
@@ -1201,7 +1220,7 @@ class SupportSubmissionViewTests(TestCase):
         response = self.client.post(
             self.url,
             {
-                **VALID_FORM_DATA,
+                **self.submission_data,
                 "context": token,
             },
         )
@@ -1215,10 +1234,7 @@ class SupportSubmissionViewTests(TestCase):
 
         self.service.submit_request.assert_not_called()
 
-        self.assertNotIn(
-            "wagtail_jira_support_confirmation",
-            self.client.session,
-        )
+        self.assertFalse(SupportSubmission.objects.exists())
 
     def test_failed_submission_preserves_context(self):
         token = make_context_token(self.user)
@@ -1230,7 +1246,7 @@ class SupportSubmissionViewTests(TestCase):
         response = self.client.post(
             self.url,
             {
-                **VALID_FORM_DATA,
+                **self.submission_data,
                 "context": token,
             },
         )
@@ -1258,18 +1274,375 @@ class SupportSubmissionViewTests(TestCase):
         self.client.post(
             self.url,
             {
-                **VALID_FORM_DATA,
+                **self.submission_data,
                 "context": token,
             },
         )
 
-        result = self.client.session["wagtail_jira_support_confirmation"]
+        result = SupportSubmission.objects.filter(pk=self.submission_id).values().get()
 
+        self.assertEqual(result["status"], SupportSubmission.Status.COMPLETED)
         self.assertEqual(result["issue_key"], "WD-123")
 
         for field in (
+            "summary",
+            "description",
+            "billing_code",
+            "requester_email",
             "source_url",
             "additional_context",
             "context_token",
         ):
             self.assertNotIn(field, result)
+
+    def test_get_generates_submission_token(self):
+        response = self.client.get(self.url)
+        token = response.context["submission_token"]
+        data = resolve_submission_token(self.user, token, "12", "100")
+        self.assertEqual(data["user_id"], str(self.user.pk))
+        self.assertContains(
+            response,
+            f'<input type="hidden" name="submission_token" value="{token}">',
+            html=True,
+        )
+        self.assertFalse(SupportSubmission.objects.exists())
+
+    def test_independent_forms_receive_unique_tokens(self):
+        first = self.client.get(self.url)
+        second = self.client.get(self.url)
+        self.assertNotEqual(
+            first.context["submission_token"], second.context["submission_token"]
+        )
+        self.assertFalse(SupportSubmission.objects.exists())
+
+    def test_invalid_form_preserves_submission_token(self):
+        response = self.client.post(self.url, {**self.submission_data, "summary": ""})
+        self.assertEqual(response.context["submission_token"], self.submission_token)
+        self.assertIn("summary", response.context["form"].errors)
+        self.service.submit_request.assert_not_called()
+        self.assertFalse(SupportSubmission.objects.exists())
+
+    def assert_rejected_token(self, data):
+        response = self.client.post(self.url, data)
+        self.assertContains(response, "The submission token has expired or is invalid.")
+        self.service_class.assert_not_called()
+        self.assertFalse(SupportSubmission.objects.exists())
+
+    def test_missing_submission_token_prevents_submission(self):
+        self.assert_rejected_token(VALID_FORM_DATA)
+
+    def test_tampered_submission_token_prevents_submission(self):
+        self.assert_rejected_token(
+            {
+                **self.submission_data,
+                "submission_token": self.submission_token + "modified",
+            }
+        )
+
+    def test_expired_submission_token_prevents_submission(self):
+        with patch("django.core.signing.time.time", return_value=100000):
+            token = create_submission_token(self.user, "12", "100")
+        self.assert_rejected_token({**self.submission_data, "submission_token": token})
+
+    def test_submission_token_for_another_desk_is_rejected(self):
+        token = create_submission_token(self.user, "52", "100")
+        self.assert_rejected_token({**self.submission_data, "submission_token": token})
+
+    def test_submission_token_for_another_type_is_rejected(self):
+        token = create_submission_token(self.user, "12", "101")
+        self.assert_rejected_token({**self.submission_data, "submission_token": token})
+
+    def create_other_editor(self):
+        user = get_user_model().objects.create_user(
+            username="another-editor",
+            email="another@example.com",
+            password="test-password",
+        )
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="wagtailadmin", codename="access_admin"
+            )
+        )
+        return user
+
+    def test_submission_token_from_another_user_is_rejected(self):
+        token = create_submission_token(self.create_other_editor(), "12", "100")
+        self.assert_rejected_token({**self.submission_data, "submission_token": token})
+
+    def test_duplicate_post_does_not_create_another_request(self):
+        for _ in range(2):
+            response = self.client.post(self.url, self.submission_data)
+            self.assertRedirects(response, self.confirmation_url)
+        self.service.submit_request.assert_called_once()
+        self.assertEqual(SupportSubmission.objects.count(), 1)
+
+    def test_completed_submission_does_not_require_jira_metadata(self):
+        self.client.post(self.url, self.submission_data)
+        self.service_class.reset_mock()
+        self.service.get_request_type.side_effect = JiraConnectionError(
+            "Jira unavailable."
+        )
+        response = self.client.post(self.url, self.submission_data)
+        self.assertRedirects(response, self.confirmation_url)
+        self.service_class.assert_not_called()
+
+    def test_completed_submission_ignores_expired_source_context(self):
+        self.client.post(self.url, self.submission_data)
+        response = self.client.post(
+            self.url, {**self.submission_data, "context": "invalid-context"}
+        )
+        self.assertRedirects(response, self.confirmation_url)
+        self.service.submit_request.assert_called_once()
+
+    def create_claim(self, status=SupportSubmission.Status.PENDING):
+        return SupportSubmission.objects.create(
+            pk=self.submission_id,
+            user_id=str(self.user.pk),
+            service_desk_id="12",
+            request_type_id="100",
+            status=status,
+        )
+
+    def test_pending_submission_prevents_duplicate_request(self):
+        self.create_claim()
+        response = self.client.post(self.url, self.submission_data)
+        self.assertContains(response, "This request is already being processed")
+        self.assertNotContains(response, "Submit support request")
+        self.service_class.assert_not_called()
+
+    def test_uncertain_submission_prevents_duplicate_request(self):
+        self.create_claim(SupportSubmission.Status.UNCERTAIN)
+        response = self.client.post(self.url, self.submission_data)
+        self.assertContains(response, "may have been created")
+        self.assertNotContains(response, "Submit support request")
+        self.service_class.assert_not_called()
+
+    def test_definite_failure_releases_submission_claim(self):
+        self.service.submit_request.side_effect = JiraUserNotFoundError(
+            "Account not found."
+        )
+        response = self.client.post(self.url, self.submission_data)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(SupportSubmission.objects.exists())
+        self.assertEqual(response.context["submission_token"], self.submission_token)
+        self.assertFalse(response.context["submission_uncertain"])
+
+    def test_definite_failure_allows_retry_with_same_token(self):
+        self.service.submit_request.side_effect = JiraUserNotFoundError(
+            "Account not found."
+        )
+        self.client.post(self.url, self.submission_data)
+        self.assertFalse(SupportSubmission.objects.exists())
+        self.service.submit_request.side_effect = None
+        response = self.client.post(self.url, self.submission_data)
+        self.assertRedirects(response, self.confirmation_url)
+        self.assertEqual(self.service.submit_request.call_count, 2)
+        self.assertEqual(
+            SupportSubmission.objects.get(pk=self.submission_id).status,
+            SupportSubmission.Status.COMPLETED,
+        )
+
+    def assert_retained_claim(self, response, status):
+        self.assertTrue(response.context["submission_uncertain"])
+        submission = SupportSubmission.objects.get(pk=self.submission_id)
+        self.assertEqual(submission.status, status)
+        self.assertEqual(submission.issue_key, "")
+        self.client.post(self.url, self.submission_data)
+        self.service.submit_request.assert_called_once()
+
+    def test_uncertain_failure_retains_submission_claim(self):
+        self.service.submit_request.side_effect = JiraSubmissionUncertainError(
+            "Unable to confirm submission."
+        )
+        response = self.client.post(self.url, self.submission_data)
+        self.assert_retained_claim(response, SupportSubmission.Status.UNCERTAIN)
+
+    def test_unexpected_failure_retains_submission_claim(self):
+        self.service.submit_request.side_effect = RuntimeError("Unexpected failure.")
+        response = self.client.post(self.url, self.submission_data)
+        self.assert_retained_claim(response, SupportSubmission.Status.UNCERTAIN)
+
+    def test_submission_lookup_failure_prevents_jira_request(self):
+        with patch(
+            "wagtail_jira_support.views.get_submission",
+            side_effect=JiraSubmissionStateError("Database unavailable."),
+        ):
+            response = self.client.post(self.url, self.submission_data)
+        self.assertContains(response, "Unable to determine the status")
+        self.service_class.assert_not_called()
+
+    def test_claim_failure_prevents_jira_request(self):
+        with patch(
+            "wagtail_jira_support.views.claim_submission",
+            side_effect=JiraSubmissionStateError("Database unavailable."),
+        ):
+            response = self.client.post(self.url, self.submission_data)
+        self.assertTrue(response.context["submission_uncertain"])
+        self.service.submit_request.assert_not_called()
+
+    def test_release_failure_prevents_retry(self):
+        self.service.submit_request.side_effect = JiraUserNotFoundError(
+            "Account not found."
+        )
+        with patch(
+            "wagtail_jira_support.views.release_submission",
+            side_effect=JiraSubmissionStateError("Database unavailable."),
+        ):
+            response = self.client.post(self.url, self.submission_data)
+        self.assert_retained_claim(response, SupportSubmission.Status.PENDING)
+
+    def test_completion_failure_prevents_retry(self):
+        with patch(
+            "wagtail_jira_support.views.complete_submission",
+            side_effect=JiraSubmissionStateError("Database unavailable."),
+        ):
+            response = self.client.post(self.url, self.submission_data)
+        self.assert_retained_claim(response, SupportSubmission.Status.UNCERTAIN)
+
+    def test_uncertain_state_update_failure_retains_pending_claim(self):
+        self.service.submit_request.side_effect = JiraSubmissionUncertainError(
+            "Unable to confirm submission."
+        )
+        with patch(
+            "wagtail_jira_support.views.mark_submission_uncertain",
+            side_effect=JiraSubmissionStateError("Database unavailable."),
+        ):
+            response = self.client.post(self.url, self.submission_data)
+        self.assert_retained_claim(response, SupportSubmission.Status.PENDING)
+
+    def test_independent_submissions_have_independent_confirmations(self):
+        first = self.client.post(self.url, self.submission_data)
+        second_token = create_submission_token(self.user, "12", "100")
+        self.service.submit_request.return_value = {
+            "issue_key": "WD-456",
+            "issue_id": "67890",
+            "portal_url": "https://example.atlassian.net/servicedesk/customer/portal/12/WD-456",
+        }
+        second = self.client.post(
+            self.url, {**VALID_FORM_DATA, "submission_token": second_token}
+        )
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        self.assertNotEqual(first.url, second.url)
+        first_confirmation = self.client.get(first.url)
+        second_confirmation = self.client.get(second.url)
+        self.assertContains(first_confirmation, "WD-123")
+        self.assertNotContains(first_confirmation, "WD-456")
+        self.assertContains(second_confirmation, "WD-456")
+        self.assertNotContains(second_confirmation, "WD-123")
+        self.assertEqual(SupportSubmission.objects.count(), 2)
+        self.assertEqual(self.service.submit_request.call_count, 2)
+
+    def test_confirmation_without_token_redirects(self):
+        response = self.client.get(reverse("wagtail_jira_support:confirmation"))
+        self.assertRedirects(
+            response,
+            reverse("wagtail_jira_support:index"),
+            fetch_redirect_response=False,
+        )
+
+    def test_confirmation_without_submission_redirects(self):
+        response = self.client.get(self.confirmation_url)
+        self.assertRedirects(
+            response,
+            reverse("wagtail_jira_support:index"),
+            fetch_redirect_response=False,
+        )
+
+    def test_pending_submission_has_no_confirmation(self):
+        self.create_claim()
+        response = self.client.get(self.confirmation_url)
+        self.assertRedirects(
+            response,
+            reverse("wagtail_jira_support:index"),
+            fetch_redirect_response=False,
+        )
+
+    def test_confirmation_database_failure(self):
+        with patch(
+            "wagtail_jira_support.views.get_submission",
+            side_effect=JiraSubmissionStateError("Database unavailable."),
+        ):
+            response = self.client.get(self.confirmation_url)
+        self.assertContains(
+            response,
+            "Your support request confirmation is temporarily",
+            status_code=503,
+        )
+        self.assertNotContains(
+            response, "Support request submitted</h2>", status_code=503
+        )
+
+    def test_confirmation_rejects_invalid_stored_portal_url(self):
+        self.client.post(self.url, self.submission_data)
+        SupportSubmission.objects.filter(pk=self.submission_id).update(
+            portal_url="https://other.example.com/request/"
+        )
+        response = self.client.get(self.confirmation_url)
+        self.assertContains(response, "WD-123")
+        self.assertNotContains(response, "View request in Jira")
+        self.assertNotContains(response, "https://other.example.com/request/")
+
+    def test_confirmation_cannot_be_viewed_by_another_user(self):
+        self.client.post(self.url, self.submission_data)
+        self.client.force_login(self.create_other_editor())
+        response = self.client.get(self.confirmation_url)
+        self.assertRedirects(
+            response,
+            reverse("wagtail_jira_support:index"),
+            fetch_redirect_response=False,
+        )
+
+    def test_request_form_is_not_cacheable(self):
+        response = self.client.get(self.url)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+
+    def test_confirmation_is_not_cacheable(self):
+        self.client.post(self.url, self.submission_data)
+        response = self.client.get(self.confirmation_url)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+
+    def test_token_becomes_invalid_before_claim(self):
+        with patch(
+            "wagtail_jira_support.views.claim_submission",
+            side_effect=JiraSubmissionTokenError("Token expired."),
+        ):
+            response = self.client.post(self.url, self.submission_data)
+
+        self.assertContains(response, "The submission token has expired or is invalid.")
+        self.assertTrue(response.context["submission_uncertain"])
+        self.service.submit_request.assert_not_called()
+        self.assertFalse(SupportSubmission.objects.exists())
+
+    def test_competing_claim_completed_before_atomic_claim(self):
+        self.client.post(self.url, self.submission_data)
+        self.service.submit_request.reset_mock()
+
+        with patch("wagtail_jira_support.views.get_submission", return_value=None):
+            response = self.client.post(self.url, self.submission_data)
+
+        self.assertRedirects(response, self.confirmation_url)
+        self.service.submit_request.assert_not_called()
+        self.assertEqual(SupportSubmission.objects.count(), 1)
+
+    def test_competing_claim_pending_before_atomic_claim(self):
+        self.create_claim()
+
+        with patch("wagtail_jira_support.views.get_submission", return_value=None):
+            response = self.client.post(self.url, self.submission_data)
+
+        self.assertContains(response, "This request is already being processed")
+        self.assertTrue(response.context["submission_uncertain"])
+        self.service.submit_request.assert_not_called()
+        self.assertEqual(SupportSubmission.objects.count(), 1)
+
+    def test_competing_claim_uncertain_before_atomic_claim(self):
+        self.create_claim(status=SupportSubmission.Status.UNCERTAIN)
+
+        with patch("wagtail_jira_support.views.get_submission", return_value=None):
+            response = self.client.post(self.url, self.submission_data)
+
+        self.assertContains(response, "Your request may have been created")
+        self.assertTrue(response.context["submission_uncertain"])
+        self.service.submit_request.assert_not_called()
+        self.assertEqual(SupportSubmission.objects.count(), 1)

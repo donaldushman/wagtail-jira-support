@@ -442,3 +442,45 @@ class JiraSubmissionClientTests(SimpleTestCase):
             self.create_request()
 
         self.request.assert_called_once()
+
+    def test_post_request_timeout_status_is_uncertain(self):
+        self.request.return_value = Mock(status_code=408)
+
+        with self.assertRaises(JiraSubmissionUncertainError):
+            self.create_request()
+
+        self.request.assert_called_once()
+
+    def test_post_redirects_are_uncertain(self):
+        for status_code in (301, 302, 303, 307, 308):
+            with self.subTest(status_code=status_code):
+                self.request.reset_mock()
+                self.request.return_value = Mock(status_code=status_code)
+
+                with self.assertRaises(JiraSubmissionUncertainError):
+                    self.create_request()
+
+                self.request.assert_called_once()
+                self.assertFalse(self.request.call_args.kwargs["allow_redirects"])
+
+    def test_get_request_timeout_status_is_api_error(self):
+        self.request.return_value = Mock(status_code=408)
+
+        with self.assertRaises(JiraAPIError):
+            self.client.get_current_user()
+
+    def test_post_authentication_error_is_definite(self):
+        self.request.return_value = Mock(status_code=401)
+
+        with self.assertRaises(JiraAuthenticationError):
+            self.create_request()
+
+        self.request.assert_called_once()
+
+    def test_post_permission_error_is_definite(self):
+        self.request.return_value = Mock(status_code=403)
+
+        with self.assertRaises(JiraPermissionError):
+            self.create_request()
+
+        self.request.assert_called_once()

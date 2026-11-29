@@ -71,9 +71,13 @@ class JiraClient:
         if response.status_code == 403:
             raise JiraPermissionError("Permission denied by Jira.")
 
-        if method.upper() == "POST" and response.status_code >= 500:
+        if method.upper() == "POST" and (
+            response.status_code >= 500
+            or response.status_code == 408
+            or 300 <= response.status_code < 400
+        ):
             raise JiraSubmissionUncertainError(
-                "Jira encountered a server error during submission. "
+                "Jira returned an unexpected response during submission. "
                 "The outcome could not be confirmed."
             )
 

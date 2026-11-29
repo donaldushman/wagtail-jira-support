@@ -61,6 +61,12 @@
 
                 {% csrf_token %}
 
+                {% if submission_token %}
+                    <input type="hidden"
+                        name="submission_token"
+                        value="{{ submission_token }}">
+                {% endif %}
+
                 {% if context_token %}
                     <input type="hidden"
                         name="context"
