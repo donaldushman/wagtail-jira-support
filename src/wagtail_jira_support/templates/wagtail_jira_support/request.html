@@ -1,0 +1,180 @@
+{% extends "wagtailadmin/base.html" %}
+{% load wagtailadmin_tags %}
+
+{% block titletag %}
+    {{ request_type.name|default:page_title }}
+{% endblock %}
+
+{% block content %}
+
+    {% include "wagtailadmin/shared/header.html" with title=page_title icon="comment" %}
+
+    <div class="nice-padding">
+
+        <p>
+            <a href="{% url 'wagtail_jira_support:index' %}{% if context_token %}?context={{ context_token|urlencode }}{% endif %}">
+                &larr; All support options
+            </a>
+        </p>
+
+        {% if request_type %}
+
+            <h2>{{ request_type.name }}</h2>
+
+            <p>{{ service_desk.projectName }}</p>
+
+            {% if request_type.description %}
+                <p>{{ request_type.description }}</p>
+            {% endif %}
+
+        {% endif %}
+
+        {% if error %}
+
+            <div role="alert">
+                <p>{{ error }}</p>
+            </div>
+
+        {% elif prepared %}
+
+            <div role="status">
+                <h2>Request validated successfully</h2>
+
+                <p>
+                    Your support request was prepared successfully.
+                    No Jira ticket has been created.
+                </p>
+
+                <p>
+                    Ticket submission is not yet enabled.
+                </p>
+            </div>
+
+            <a href="{% url 'wagtail_jira_support:index' %}"
+               class="button">
+                Return to support options
+            </a>
+
+        {% elif form %}
+
+            <form method="post" novalidate>
+
+                {% csrf_token %}
+
+                {% if submission_token %}
+                    <input type="hidden"
+                        name="submission_token"
+                        value="{{ submission_token }}">
+                {% endif %}
+
+                {% if context_token %}
+                    <input type="hidden"
+                        name="context"
+                        value="{{ context_token }}">
+                {% endif %}
+
+                {{ form.non_field_errors }}
+
+                <ul class="fields">
+
+                    {% for field in form %}
+                        <li>
+                            {% formattedfield field %}
+                        </li>
+                    {% endfor %}
+
+                </ul>
+                {% if submission_enabled %}
+                    <p>
+                        <strong>Requester:</strong>
+                        {% if requester_name %}
+                            {{ requester_name }} ({{ requester_email }})
+                        {% else %}
+                            {{ requester_email }}
+                        {% endif %}
+                    </p>
+                {% endif %}
+
+                <div class="w-mt-6 w-mb-6 w-p-4 w-border w-border-border-furniture w-rounded">
+                <details>
+                    <summary class="w-font-semibold w-cursor-pointer"
+                            style="display: list-item;">
+                        Diagnostic information
+                    </summary>
+
+                    <div class="w-mt-4">
+                        <section class="w-mb-6">
+                            <h3>Application context</h3>
+
+                            <dl>
+                                <dt>Application</dt>
+                                <dd>{{ application_name }}</dd>
+
+                                {% if environment %}
+                                    <dt>Environment</dt>
+                                    <dd>{{ environment }}</dd>
+                                {% endif %}
+
+                                {% if source_url %}
+                                    <dt>Source URL</dt>
+                                    <dd>{{ source_url }}</dd>
+                                {% endif %}
+                            </dl>
+                        </section>
+
+                        {% for section, fields in additional_context.items %}
+                            <section class="w-mb-6">
+                                <h3>{{ section }}</h3>
+
+                                <dl>
+                                    {% for label, value in fields.items %}
+                                        <dt>{{ label }}</dt>
+                                        <dd>{{ value }}</dd>
+                                    {% endfor %}
+                                </dl>
+                            </section>
+                        {% endfor %}
+                    </div>
+                </details>
+
+                <p class="help w-mt-2 w-mb-0">
+                    Automatically collected application and record
+                    information will be included with your request.
+                </p>
+            </div>
+            <div class="w-mt-6">
+
+                {% if not submission_enabled %}
+                    <p class="help">
+                        Ticket submission is not yet enabled.
+                        This form currently validates requests only.
+                    </p>
+                {% endif %}
+
+                {% if not submission_uncertain %}
+                    <button type="submit" class="button">
+                        {% if submission_enabled %}
+                            Submit support request
+                        {% else %}
+                            Validate support request
+                        {% endif %}
+                    </button>
+                {% endif %}
+
+                <a href="{% url 'wagtail_jira_support:index' %}"
+                class="button button-secondary">
+                    {% if submission_uncertain %}
+                        Return to support options
+                    {% else %}
+                        Cancel
+                    {% endif %}
+                </a>
+            </div>
+
+            </form>
+
+        {% endif %}
+
+    </div>
+
+{% endblock %}
