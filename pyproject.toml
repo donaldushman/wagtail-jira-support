@@ -35,6 +35,10 @@ dev = [
     "coverage",
 ]
 
+postgres = [
+    "psycopg[binary]>=3.2",
+]
+
 [project.urls]
 Homepage = "https://github.com/donaldushman/wagtail-jira-support"
 Repository = "https://github.com/donaldushman/wagtail-jira-support"
