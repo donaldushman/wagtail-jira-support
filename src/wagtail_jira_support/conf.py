@@ -12,6 +12,8 @@ DEFAULTS = {
     "EMAIL": "",
     "API_TOKEN": "",
     "APPLICATION_NAME": "",
+    "SUPPORT_ORGANIZATION": "",
+    "INTRO_TEXT": "",
     "ENVIRONMENT": "",
     "TIMEOUT": 10,
     "CACHE_TIMEOUT": 3600,
@@ -97,6 +99,10 @@ def validate_settings(config=None):
 
     if not isinstance(config["ENVIRONMENT"], str):
         raise JiraConfigurationError("ENVIRONMENT must be a string.")
+
+    for key in ("SUPPORT_ORGANIZATION", "INTRO_TEXT"):
+        if not isinstance(config[key], str):
+            raise JiraConfigurationError(f"{key} must be a string.")
 
     if len(config["APPLICATION_NAME"]) > 255:
         raise JiraConfigurationError("APPLICATION_NAME cannot exceed 255 characters.")
@@ -189,6 +195,29 @@ def validate_settings(config=None):
             raise JiraConfigurationError(
                 f"Service desk {desk_id} contains duplicate request type IDs."
             )
+
+        request_type_icons = desk.get("request_type_icons", {})
+
+        if not isinstance(request_type_icons, dict):
+            raise JiraConfigurationError(
+                f"Service desk {desk_id} request_type_icons must be a dictionary."
+            )
+
+        for request_type_id, icon_name in request_type_icons.items():
+            if request_type_id not in request_types:
+                raise JiraConfigurationError(
+                    f"Service desk {desk_id} contains an icon mapping "
+                    "for an unconfigured request type."
+                )
+
+            if (
+                not isinstance(icon_name, str)
+                or not icon_name.strip()
+                or icon_name != icon_name.strip()
+            ):
+                raise JiraConfigurationError(
+                    f"Service desk {desk_id} contains an invalid icon name."
+                )
 
         default_fields = desk.get("default_fields", {})
 

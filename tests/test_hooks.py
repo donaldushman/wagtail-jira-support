@@ -3,6 +3,7 @@ from unittest.mock import Mock
 from django.core.exceptions import PermissionDenied
 from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.urls import reverse
+from wagtail import hooks
 
 from wagtail_jira_support.userbar import JiraSupportUserbarItem
 from wagtail_jira_support.views import index
@@ -92,6 +93,23 @@ class SupportMenuTests(SimpleTestCase):
 
         with self.assertRaises(PermissionDenied):
             index(self.request)
+
+    def test_menu_item_uses_comment_icon(self):
+        self.assertEqual(
+            self.menu_item.icon_name,
+            "comment",
+        )
+
+    def test_menu_item_is_registered_in_help_menu(self):
+        self.assertIn(
+            register_jira_support_menu_item,
+            hooks.get_hooks("register_help_menu_item"),
+        )
+
+        self.assertNotIn(
+            register_jira_support_menu_item,
+            hooks.get_hooks("register_admin_menu_item"),
+        )
 
 
 @override_settings(

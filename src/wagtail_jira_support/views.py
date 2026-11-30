@@ -286,10 +286,14 @@ def index(request):
         for desk in service.get_service_desks():
             request_types = []
 
+            desk_config = service.get_service_desk_config(desk["id"])
+            request_type_icons = desk_config.get("request_type_icons", {})
+
             for request_type in service.get_request_types(desk["id"]):
                 request_types.append(
                     {
                         **request_type,
+                        "icon": request_type_icons.get(request_type["id"], ""),
                         "support_url": build_request_url(
                             service_desk_id=desk["id"],
                             request_type_id=request_type["id"],
@@ -322,6 +326,8 @@ def index(request):
         {
             "page_title": config["MENU_LABEL"],
             "application_name": config["APPLICATION_NAME"],
+            "support_organization": config["SUPPORT_ORGANIZATION"].strip(),
+            "intro_text": config["INTRO_TEXT"].strip(),
             "environment": config["ENVIRONMENT"],
             "service_desks": service_desks,
             "source_url": source_url,
@@ -623,6 +629,7 @@ def confirmation(request):
         "wagtail_jira_support/confirmation.html",
         {
             "page_title": config["MENU_LABEL"],
+            "support_organization": config["SUPPORT_ORGANIZATION"].strip(),
             "result": {
                 "issue_key": submission.issue_key,
                 "portal_url": validate_portal_url(

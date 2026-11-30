@@ -28,7 +28,7 @@ def register_jira_support_urls():
     ]
 
 
-@hooks.register("register_admin_menu_item")
+@hooks.register("register_help_menu_item")
 def register_jira_support_menu_item():
     config = get_settings()
 
@@ -36,7 +36,7 @@ def register_jira_support_menu_item():
         config["MENU_LABEL"],
         reverse("wagtail_jira_support:index"),
         name="jira-support",
-        icon_name="help",
+        icon_name="comment",
         order=config["MENU_ORDER"],
     )
 

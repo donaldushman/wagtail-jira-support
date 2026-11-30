@@ -1,71 +1,67 @@
 {% extends "wagtailadmin/base.html" %}
-
+{% load wagtailadmin_tags %}
 {% block titletag %}{{ page_title }}{% endblock %}
-
 {% block content %}
-    {% include "wagtailadmin/shared/header.html" with title=page_title icon="help" %}
-
-    <div class="nice-padding">
-
-        <p>
-            Submit a support request for {{ application_name }}.
-            Select the service desk and request type that best
-            describe your request.
-        </p>
-
-        {% if source_url %}
-            <p>
-                <strong>Reporting a problem from:</strong>
-                {{ source_url }}
-            </p>
-        {% endif %}
-
-        {% if error %}
-
-            <div role="alert">
-                <p>{{ error }}</p>
-            </div>
-
+{% include "wagtailadmin/shared/header.html" with title=page_title icon="comment" %}
+<div class="nice-padding">
+    {% if intro_text %}
+    <p>{{ intro_text }}</p>
+{% else %}
+    <p>
+        Submit a support request for {{ application_name }}
+        {% if support_organization %}
+            through the {{ support_organization }} Jira Service Desk.
         {% else %}
-
-            {% for desk in service_desks %}
-
-                <section class="w-mb-8">
-
-                    <h2>{{ desk.name }}</h2>
-
-                    {% for request_type in desk.request_types %}
-
-                        <div class="w-mb-4">
-
-                            <h3 class="w-mb-1">
-                                <a href="{{ request_type.support_url }}">
-                                    {{ request_type.name }}
-                                </a>
-                            </h3>
-
-                            {% if request_type.description %}
-                                <p>{{ request_type.description }}</p>
-                            {% endif %}
-
-                        </div>
-
-                    {% empty %}
-
-                        <p>No request types are currently available.</p>
-
-                    {% endfor %}
-
-                </section>
-
-            {% empty %}
-
-                <p>No support options are currently available.</p>
-
-            {% endfor %}
-
+            through the Jira Service Desk.
         {% endif %}
+    </p>
+{% endif %}
 
+<p>
+    Select the service desk and request type that best
+    describe your request.
+</p>
+    {% if source_url %}
+    <p>
+        <strong>Reporting a problem from:</strong>
+        {{ source_url }}
+    </p>
+    {% endif %}
+    {% if error %}
+    <div role="alert">
+        <p>{{ error }}</p>
     </div>
-
+    {% else %}
+    {% for desk in service_desks %}
+    <section class="w-mb-8">
+        <h2>{{ desk.name }}</h2>
+        {% for request_type in desk.request_types %}
+        <div class="w-mb-5 w-flex w-items-start w-gap-3">
+            {% if request_type.icon %}
+            <div class="w-shrink-0 w-pt-0.5">
+                {% icon name=request_type.icon classname="w-w-5 w-h-5" %}
+            </div>
+            {% endif %}
+            <div class="w-min-w-0">
+                <h3 class="w-mt-0 w-mb-1">
+                    <a href="{{ request_type.support_url }}">
+                        {{ request_type.name }}
+                    </a>
+                </h3>
+                {% if request_type.description %}
+                <p class="w-mt-0 w-mb-0">
+                    {{ request_type.description }}
+                </p>
+                {% endif %}
+            </div>
+        </div>
+        {% empty %}
+        <p>No request types are currently available.</p>
+        {% endfor %}
+    </section>
+    {% empty %}
+    <p>No support options are currently available.</p>
+    {% endfor %}
+    {% endif %}
+</div>
 {% endblock %}

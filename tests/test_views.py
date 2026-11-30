@@ -97,6 +97,10 @@ class SupportIndexTests(TestCase):
 
         self.service.get_service_desks.return_value = SERVICE_DESKS
 
+        self.service.get_service_desk_config.side_effect = lambda desk_id: next(
+            desk for desk in VALID_CONFIG["SERVICE_DESKS"] if desk["id"] == desk_id
+        )
+
         self.service.get_request_types.side_effect = lambda desk_id: REQUEST_TYPES[
             desk_id
         ]
@@ -404,3 +408,131 @@ class SupportIndexTests(TestCase):
                     "support_url",
                     request_type,
                 )
+
+    def test_default_introduction(self):
+        self.client.force_login(self.authorized_user)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(
+            response,
+            "through the Jira Service Desk.",
+        )
+
+    @override_settings(
+        WAGTAIL_JIRA_SUPPORT={
+            **VALID_CONFIG,
+            "SUPPORT_ORGANIZATION": "Example Organization",
+            "MENU_LABEL": "Request organization support",
+        }
+    )
+    def test_organization_is_displayed(self):
+        self.client.force_login(self.authorized_user)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(
+            response,
+            "through the Example Organization Jira Service Desk.",
+        )
+        self.assertEqual(
+            response.context["page_title"],
+            "Request organization support",
+        )
+
+    @override_settings(
+        WAGTAIL_JIRA_SUPPORT={
+            **VALID_CONFIG,
+            "SUPPORT_ORGANIZATION": "Example Organization",
+            "INTRO_TEXT": "Requests may be handled by external consultants.",
+        }
+    )
+    def test_custom_introduction(self):
+        self.client.force_login(self.authorized_user)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(
+            response,
+            "Requests may be handled by external consultants.",
+        )
+        self.assertNotContains(
+            response,
+            "Submit a support request for Example Website",
+        )
+        self.assertContains(
+            response,
+            "Select the service desk and request type",
+        )
+
+    @override_settings(
+        WAGTAIL_JIRA_SUPPORT={
+            **VALID_CONFIG,
+            "INTRO_TEXT": "<script>alert('example')</script>",
+        }
+    )
+    def test_custom_introduction_is_escaped(self):
+        self.client.force_login(self.authorized_user)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "&lt;script&gt;")
+        self.assertNotContains(
+            response,
+            "<script>alert('example')</script>",
+        )
+
+    def test_request_types_without_icons(self):
+        self.client.force_login(self.authorized_user)
+
+        response = self.client.get(self.url)
+
+        for desk in response.context["service_desks"]:
+            for request_type in desk["request_types"]:
+                self.assertEqual(request_type["icon"], "")
+
+    def test_configured_request_type_icons(self):
+        self.client.force_login(self.authorized_user)
+
+        self.service.get_service_desk_config.side_effect = lambda desk_id: {
+            "request_type_icons": {
+                "100": "warning",
+                "200": "edit",
+            }
+        }
+
+        response = self.client.get(self.url)
+
+        desks = response.context["service_desks"]
+
+        self.assertEqual(
+            desks[0]["request_types"][0]["icon"],
+            "warning",
+        )
+        self.assertEqual(
+            desks[1]["request_types"][0]["icon"],
+            "edit",
+        )
+
+        self.assertContains(response, "#icon-warning")
+        self.assertContains(response, "#icon-edit")
+
+    def test_partial_request_type_icon_configuration(self):
+        self.client.force_login(self.authorized_user)
+
+        self.service.get_service_desk_config.side_effect = lambda desk_id: {
+            "request_type_icons": {"100": "warning"}
+        }
+
+        response = self.client.get(self.url)
+
+        desks = response.context["service_desks"]
+
+        self.assertEqual(
+            desks[0]["request_types"][0]["icon"],
+            "warning",
+        )
+        self.assertEqual(
+            desks[1]["request_types"][0]["icon"],
+            "",
+        )

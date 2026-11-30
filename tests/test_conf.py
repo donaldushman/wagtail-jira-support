@@ -39,6 +39,8 @@ class ConfigurationTests(SimpleTestCase):
         self.assertEqual(config["TIMEOUT"], 10)
         self.assertEqual(config["CACHE_TIMEOUT"], 3600)
         self.assertEqual(config["MENU_LABEL"], "Request support")
+        self.assertEqual(config["SUPPORT_ORGANIZATION"], "")
+        self.assertEqual(config["INTRO_TEXT"], "")
         self.assertEqual(
             config["SUBMISSION_TOKEN_MAX_AGE"],
             86400,
@@ -172,6 +174,28 @@ class ConfigurationValidationTests(SimpleTestCase):
             "ENVIRONMENT",
         ):
             validate_settings(config)
+
+    def test_valid_optional_string_settings(self):
+        for key in ("SUPPORT_ORGANIZATION", "INTRO_TEXT"):
+            for value in ("", " ", "Example text"):
+                with self.subTest(key=key, value=value):
+                    config = get_settings()
+                    config[key] = value
+
+                    validate_settings(config)
+
+    def test_invalid_optional_string_settings(self):
+        for key in ("SUPPORT_ORGANIZATION", "INTRO_TEXT"):
+            for value in (None, 123, True, [], {}):
+                with self.subTest(key=key, value=value):
+                    config = get_settings()
+                    config[key] = value
+
+                    with self.assertRaisesRegex(
+                        JiraConfigurationError,
+                        key,
+                    ):
+                        validate_settings(config)
 
     def test_oversized_application_name(self):
         config = get_settings()
@@ -368,6 +392,73 @@ class ConfigurationValidationTests(SimpleTestCase):
             "duplicate request type IDs",
         ):
             validate_settings(config)
+
+    def test_valid_request_type_icons(self):
+        for icons in (
+            {},
+            {"100": "warning"},
+            {"100": "warning", "101": "edit"},
+            {"100": "custom-support-icon"},
+        ):
+            with self.subTest(icons=icons):
+                config = get_settings()
+
+                config["SERVICE_DESKS"][0]["request_type_icons"] = icons
+
+                validate_settings(config)
+
+    def test_request_type_icons_must_be_a_dictionary(self):
+        for value in (None, [], "warning", 123, True):
+            with self.subTest(value=value):
+                config = get_settings()
+
+                config["SERVICE_DESKS"][0]["request_type_icons"] = value
+
+                with self.assertRaisesRegex(
+                    JiraConfigurationError,
+                    "request_type_icons must be a dictionary",
+                ):
+                    validate_settings(config)
+
+    def test_icons_for_unconfigured_request_types(self):
+        for request_type_id in ("999", 100, "", "0100"):
+            with self.subTest(request_type_id=request_type_id):
+                config = get_settings()
+
+                config["SERVICE_DESKS"][0]["request_type_icons"] = {
+                    request_type_id: "warning",
+                }
+
+                with self.assertRaisesRegex(
+                    JiraConfigurationError,
+                    "unconfigured request type",
+                ):
+                    validate_settings(config)
+
+    def test_invalid_request_type_icon_names(self):
+        for value in (
+            None,
+            123,
+            True,
+            [],
+            {},
+            "",
+            " ",
+            " warning",
+            "warning ",
+        ):
+            with self.subTest(value=value):
+                config = get_settings()
+
+                config["SERVICE_DESKS"][0]["request_type_icons"] = {
+                    "100": value,
+                }
+
+                with self.assertRaisesRegex(
+                    JiraConfigurationError,
+                    "invalid icon name",
+                ):
+                    validate_settings(config)
 
     def test_default_fields_must_be_a_dictionary(self):
         config = get_settings()

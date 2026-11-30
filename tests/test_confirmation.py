@@ -194,3 +194,37 @@ class ConfirmationViewTests(TestCase):
             response = self.client.get(url)
 
             self.assertContains(response, "WD-123")
+
+    def test_default_confirmation_wording(self):
+        response = self.client.get(self.store_confirmation())
+
+        self.assertContains(
+            response,
+            "to the Website Development service desk.",
+        )
+
+    @override_settings(
+        WAGTAIL_JIRA_SUPPORT={
+            **VALID_CONFIG,
+            "SUPPORT_ORGANIZATION": "Example Organization",
+        }
+    )
+    def test_confirmation_displays_support_organization(self):
+        response = self.client.get(self.store_confirmation())
+
+        self.assertContains(
+            response,
+            "through the Example Organization Jira support system.",
+        )
+        self.assertContains(
+            response,
+            "the Example Organization Jira Service Desk.",
+        )
+
+    def test_confirmation_portal_link_prevents_referrer(self):
+        response = self.client.get(self.store_confirmation())
+
+        self.assertContains(
+            response,
+            'rel="noreferrer"',
+        )
