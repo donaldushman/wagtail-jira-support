@@ -3,7 +3,7 @@ import os
 from .settings import *
 
 INSTALLED_APPS = [
-    *INSTALLED_APPS,  # noqa: F405
+    *INSTALLED_APPS,
     "django.contrib.postgres",
 ]
 

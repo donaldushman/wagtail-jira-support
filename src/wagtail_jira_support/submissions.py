@@ -3,7 +3,7 @@ import uuid
 from datetime import UTC, datetime
 
 from django.core import signing
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
 from .conf import get_settings, is_valid_jira_id
@@ -170,6 +170,13 @@ def claim_submission(
     )
 
     try:
+        # A durable atomic block cannot guarantee a committed
+        # claim when database autocommit is manually disabled.
+        if not connection.in_atomic_block and not connection.get_autocommit():
+            raise JiraSubmissionStateError(
+                "Database autocommit must be enabled for support submissions."
+            )
+
         # Commit the claim before the caller contacts Jira.
         # The primary key prevents competing workers from
         # independently claiming the same submission.

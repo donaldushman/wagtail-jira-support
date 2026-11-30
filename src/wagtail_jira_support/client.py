@@ -10,6 +10,20 @@ from .exceptions import (
     JiraSubmissionUncertainError,
 )
 
+# HTTP responses treated as definite request rejections.
+# Authentication and permission errors are handled separately.
+DEFINITE_POST_REJECTION_STATUSES = frozenset(
+    {
+        400,
+        404,
+        405,
+        413,
+        415,
+        422,
+        429,
+    }
+)
+
 
 class JiraClient:
     """Client for the Jira Cloud Service Management REST API."""
@@ -71,10 +85,10 @@ class JiraClient:
         if response.status_code == 403:
             raise JiraPermissionError("Permission denied by Jira.")
 
-        if method.upper() == "POST" and (
-            response.status_code >= 500
-            or response.status_code == 408
-            or 300 <= response.status_code < 400
+        if (
+            method.upper() == "POST"
+            and not 200 <= response.status_code < 300
+            and response.status_code not in DEFINITE_POST_REJECTION_STATUSES
         ):
             raise JiraSubmissionUncertainError(
                 "Jira returned an unexpected response during submission. "

@@ -484,3 +484,29 @@ class JiraSubmissionClientTests(SimpleTestCase):
             self.create_request()
 
         self.request.assert_called_once()
+
+    def test_recognized_post_rejections_are_definite(self):
+        for status_code in (400, 404, 405, 413, 415, 422, 429):
+            with self.subTest(status_code=status_code):
+                self.request.reset_mock()
+                self.request.return_value = Mock(
+                    status_code=status_code,
+                )
+
+                with self.assertRaises(JiraAPIError):
+                    self.create_request()
+
+                self.request.assert_called_once()
+
+    def test_unexpected_post_client_errors_are_uncertain(self):
+        for status_code in (402, 409, 410, 418, 423, 425, 451, 499):
+            with self.subTest(status_code=status_code):
+                self.request.reset_mock()
+                self.request.return_value = Mock(
+                    status_code=status_code,
+                )
+
+                with self.assertRaises(JiraSubmissionUncertainError):
+                    self.create_request()
+
+                self.request.assert_called_once()

@@ -1013,3 +1013,22 @@ class SubmissionTransactionTests(TransactionTestCase):
 
         self.assertFalse(created)
         self.assertEqual(duplicate.pk, submission.pk)
+
+    def test_claim_with_autocommit_disabled_is_rejected(self):
+        self.assertFalse(connection.in_atomic_block)
+        self.assertTrue(connection.get_autocommit())
+
+        connection.set_autocommit(False)
+
+        try:
+            with self.assertRaisesMessage(
+                JiraSubmissionStateError,
+                "Database autocommit must be enabled",
+            ):
+                self.claim()
+        finally:
+            connection.rollback()
+            connection.set_autocommit(True)
+
+        self.assertFalse(SupportSubmission.objects.exists())
+        self.assertTrue(connection.get_autocommit())
