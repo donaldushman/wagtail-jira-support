@@ -1,0 +1,183 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Code quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" \
+            "Django~=6.0.0" \
+            "wagtail~=8.0.0"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Check formatting
+        run: ruff format --check .
+
+      - name: Check Django configuration
+        run: python -m django check --settings=tests.settings
+
+      - name: Check migrations
+        run: |
+          python -m django makemigrations \
+            --check --dry-run \
+            --settings=tests.settings
+
+  sqlite:
+    name: Python ${{ matrix.python }} / Django ${{ matrix.django }} / Wagtail ${{ matrix.wagtail }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.12"
+            django: "5.2"
+            wagtail: "7.4"
+
+          - python: "3.12"
+            django: "6.0"
+            wagtail: "7.4"
+
+          - python: "3.12"
+            django: "6.0"
+            wagtail: "8.0"
+
+          - python: "3.13"
+            django: "5.2"
+            wagtail: "7.4"
+
+          - python: "3.13"
+            django: "6.0"
+            wagtail: "8.1"
+
+          - python: "3.13"
+            django: "6.1"
+            wagtail: "8.1"
+
+          - python: "3.14"
+            django: "5.2"
+            wagtail: "7.4"
+
+          - python: "3.14"
+            django: "6.0"
+            wagtail: "8.0"
+
+          - python: "3.14"
+            django: "6.1"
+            wagtail: "8.1"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" \
+            "Django~=${{ matrix.django }}.0" \
+            "wagtail~=${{ matrix.wagtail }}.0"
+
+      - name: Display installed versions
+        run: |
+          python --version
+          python -m pip show Django wagtail
+          python -m pip check
+
+      - name: Run tests
+        run: |
+          coverage run -m django test \
+            --settings=tests.settings
+
+      - name: Coverage report
+        run: coverage report -m
+
+  postgres:
+    name: PostgreSQL 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: wagtail_jira_support
+          POSTGRES_USER: jira_support_test
+          POSTGRES_PASSWORD: test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jira_support_test -d wagtail_jira_support"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      POSTGRES_DB: wagtail_jira_support
+      POSTGRES_USER: jira_support_test
+      POSTGRES_PASSWORD: test-password
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,postgres]" \
+            "Django~=6.0.0" \
+            "wagtail~=8.0.0"
+
+      - name: Display installed versions
+        run: |
+          python --version
+          python -m pip show Django wagtail psycopg
+          python -m pip check
+
+      - name: Run tests
+        run: |
+          coverage run -m django test \
+            --settings=tests.settings_postgres
+
+      - name: Coverage report
+        run: coverage report -m
