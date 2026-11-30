@@ -1,5 +1,15 @@
 # wagtail-jira-support
 
+[![PyPI](https://img.shields.io/pypi/v/wagtail-jira-support)](https://pypi.org/project/wagtail-jira-support/)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Django](https://img.shields.io/badge/Django-5.2%2B-092E20?logo=django&logoColor=white)](https://www.djangoproject.com/)
+[![Wagtail](https://img.shields.io/badge/Wagtail-7.4%2B-43B1B0?logo=wagtail&logoColor=white)](https://wagtail.org/)
+[![CI](https://github.com/donaldushman/wagtail-jira-support/actions/workflows/ci.yml/badge.svg)](https://github.com/donaldushman/wagtail-jira-support/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/donaldushman/wagtail-jira-support/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Documentation](https://img.shields.io/badge/documentation-latest-blue)](https://donaldushman.github.io/wagtail-jira-support/)
+
+
 A reusable Django application that integrates Jira Service Management
 with the Wagtail administration interface.
 
@@ -265,6 +275,7 @@ coverage reporting, and release preparation.
 - [Source code](https://github.com/donaldushman/wagtail-jira-support)
 - [Issue tracker](https://github.com/donaldushman/wagtail-jira-support/issues)
 - [Changelog](CHANGELOG.md)
+- [Documentation](https://donaldushman.github.io/wagtail-jira-support/)
 
 ## License
 

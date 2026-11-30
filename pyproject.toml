@@ -50,6 +50,8 @@ docs = [
 Homepage = "https://github.com/donaldushman/wagtail-jira-support"
 Repository = "https://github.com/donaldushman/wagtail-jira-support"
 Issues = "https://github.com/donaldushman/wagtail-jira-support/issues"
+Documentation = "https://donaldushman.github.io/wagtail-jira-support/"
+Changelog = "https://github.com/donaldushman/wagtail-jira-support/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]
