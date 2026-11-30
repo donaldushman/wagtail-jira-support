@@ -2,71 +2,87 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+The project follows [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - Unreleased
+
+Initial release of wagtail-jira-support.
 
 ### Added
 
-- Initial package structure.
-- Django application configuration.
-- Unit test environment.
-- Configurable package settings and validation.
-- Application-specific exception hierarchy.
-- Jira Cloud Service Management REST API client.
-- Paginated retrieval of service desks and request types.
-- Retrieval of request type field definitions.
-- Jira user search.
-- Support request creation, including submission on behalf of users.
-- HTTP authentication, timeout, and error handling.
-- Unit tests for Jira API communication.
-- Django service layer for Jira request metadata.
-- Configurable service desk and request type allowlists.
-- Configuration-driven ordering of service desks and request types.
-- Cached service desk, request type, and field metadata.
-- Connection-scoped cache keys.
-- Validation of service desk and request type availability.
-- Unit tests for metadata retrieval, filtering, and caching.
-- Support request payload preparation and validation.
-- Automatic population of configured Jira custom fields.
-- Conditional population of URL and billing code fields.
-- Application and environment context in request descriptions.
-- Source URL sanitization.
-- Validation of required Jira request fields.
-- Unit tests for request preparation and contextual information.
-- Native Wagtail admin support interface.
-- Configurable support menu label and ordering.
-- Service desk and request type landing page.
-- Dynamic display of Jira request type descriptions.
-- Wagtail admin permission enforcement.
-- Graceful handling of Jira API failures.
-- Wagtail integration test environment.
-- Automated tests for admin views, menu hooks, and permissions.
-- Dedicated support request forms for configured Jira request types.
-- Clickable request type navigation.
-- Dynamic display of Jira request instructions.
-- Native Wagtail form styling and validation.
-- Conditional display of the optional billing code field.
-- Validation-only support request workflow.
-- Automated form, request view, and CSRF protection tests.
-- Jira requester resolution using email addresses.
-- Case-insensitive exact email matching.
-- Active account and account ID validation.
-- Detection of missing and ambiguous Jira accounts.
-- Automated requester resolution tests.
-- Jira support request submission on behalf of authenticated requesters.
-- Validation of Jira raise-on-behalf-of permissions.
-- Support request creation response validation.
-- Explicit handling of uncertain submission outcomes.
-- Automated submission and API error-handling tests.
-- Configurable validation-only and live submission modes.
-- Support request submission directly from Wagtail.
-- Authenticated requester name and email display.
-- Session-backed request confirmation pages.
-- POST/Redirect/GET submission workflow.
-- Jira customer portal URL validation.
-- Preservation of form data following submission errors.
-- User-facing warnings for uncertain submission outcomes.
-- Automated submission and confirmation view tests.
+#### Wagtail integration
 
-### Changed
-- Omit Jira portal-specific request instructions from Wagtail forms.
-- Improve support request description field guidance. 
+- Native Wagtail administration support interface.
+- Configurable support link in the Wagtail Help menu.
+- Contextual "Report a problem" action in the Wagtail userbar.
+- Support for multiple Jira Service Management service desks.
+- Configurable request type allowlists, display ordering, and icons.
+- Configurable application name, environment, support organization,
+  menu label, and introductory text.
+- Native Wagtail support request forms and confirmation pages.
+
+#### Jira integration
+
+- Jira Cloud REST API client with API token authentication.
+- Service desk, request type, and field metadata discovery.
+- Automatic pagination of Jira metadata collections.
+- Configurable metadata caching using Django's default cache.
+- Configurable HTTP request timeouts.
+- Automatic default field mapping.
+- Optional source URL and billing code field mappings.
+- Required field validation using Jira request type metadata.
+- Requester identification using the authenticated user's email address.
+- Support request creation on behalf of the authenticated user.
+- Validation-only mode for configuration and integration testing.
+- Jira issue key and customer portal links on confirmation pages.
+
+#### Diagnostic context
+
+- Automatic originating page URL capture through the Wagtail userbar.
+- Source URL sanitization.
+- Signed, user-specific contextual support tokens.
+- Configurable application-specific context providers.
+- Support for Wagtail page and external application record information.
+- Diagnostic information normalization and size limits.
+- Automatic inclusion of application context in Jira request descriptions.
+
+#### Security and submission protection
+
+- Access restricted to authenticated, active users with Wagtail
+  administration permission.
+- HTTPS Jira connection requirements.
+- Server-side requester identification and field mapping.
+- Signed, expiring submission tokens.
+- Persistent database-backed submission claims.
+- Atomic duplicate submission protection across application processes.
+- Explicit pending, completed, and uncertain submission states.
+- Conservative handling of ambiguous Jira request creation failures.
+- Reuse of existing confirmation pages for repeated completed submissions.
+- Customer portal URL validation.
+- Configurable submission token lifetime and record retention.
+- Management command for expired submission record cleanup.
+- Dry-run support for submission record cleanup.
+
+#### Development and documentation
+
+- Automated unit and integration tests.
+- SQLite and PostgreSQL test configurations.
+- PostgreSQL concurrency and transaction tests.
+- Statement and branch coverage reporting.
+- Ruff linting and formatting configuration.
+- Standard Python source distribution and wheel packaging.
+- Sphinx installation, configuration, usage, security,
+  maintenance, troubleshooting, and development documentation.
+
+### Requirements
+
+- Python 3.12 or later.
+- Django 5.2 or later.
+- Wagtail 7.0 or later.
+- Jira Cloud with Jira Service Management.
+- A Jira integration account with the required API permissions.
+
+PostgreSQL is recommended for production deployments.
+
+The package does not require a dedicated background worker,
+message queue, or external cache service.
