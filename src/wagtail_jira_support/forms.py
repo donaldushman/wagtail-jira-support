@@ -12,6 +12,7 @@ class SupportRequestForm(forms.Form):
 
     description = forms.CharField(
         label="Description",
+        max_length=20000,
         widget=forms.Textarea(attrs={"rows": 8}),
         help_text=(
             "Describe your request in detail. Where applicable, "

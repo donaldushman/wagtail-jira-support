@@ -2,7 +2,7 @@ import uuid
 from datetime import timedelta
 from io import StringIO
 
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -60,3 +60,48 @@ class CleanupTests(TestCase):
 
     def test_empty_database(self):
         self.assertIn("Deleted 0", self.cleanup())
+
+    def test_invalid_retention_is_rejected(self):
+        self.create_submission()
+        self.create_submission(expired_days=-1)
+
+        for value in (0, -1, -30, True, False, None, "7", 7.5):
+            with (
+                self.subTest(value=value),
+                override_settings(
+                    WAGTAIL_JIRA_SUPPORT={
+                        "SUBMISSION_RETENTION_DAYS": value,
+                    }
+                ),
+                self.assertRaisesMessage(
+                    CommandError,
+                    "SUBMISSION_RETENTION_DAYS must be a positive integer.",
+                ),
+            ):
+                self.cleanup()
+
+            self.assertEqual(
+                SupportSubmission.objects.count(),
+                2,
+            )
+
+    def test_invalid_retention_is_rejected_in_dry_run(self):
+        self.create_submission()
+
+        with (
+            override_settings(
+                WAGTAIL_JIRA_SUPPORT={
+                    "SUBMISSION_RETENTION_DAYS": -1,
+                }
+            ),
+            self.assertRaisesMessage(
+                CommandError,
+                "SUBMISSION_RETENTION_DAYS must be a positive integer.",
+            ),
+        ):
+            self.cleanup(dry_run=True)
+
+        self.assertEqual(
+            SupportSubmission.objects.count(),
+            1,
+        )

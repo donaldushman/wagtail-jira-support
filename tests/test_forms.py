@@ -76,6 +76,31 @@ class SupportRequestFormTests(SimpleTestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("summary", form.errors)
 
+    def test_description_maximum_length(self):
+        form = SupportRequestForm(
+            data={
+                "summary": "Example problem",
+                "description": "x" * 20000,
+            }
+        )
+
+        self.assertTrue(form.is_valid())
+
+    def test_description_exceeds_maximum_length(self):
+        form = SupportRequestForm(
+            data={
+                "summary": "Example problem",
+                "description": "x" * 20001,
+            }
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("description", form.errors)
+        self.assertEqual(
+            form.errors.as_data()["description"][0].code,
+            "max_length",
+        )
+
     def test_billing_code_is_optional(self):
         form = SupportRequestForm(
             data={
