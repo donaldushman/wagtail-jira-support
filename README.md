@@ -52,7 +52,7 @@ service is required.
 
 - Python 3.12+
 - Django 5.2+
-- Wagtail 7.0+
+- Wagtail 7.4+
 - Jira Cloud with Jira Service Management
 - A Jira integration account with appropriate API permissions
 

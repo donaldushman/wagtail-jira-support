@@ -8,7 +8,7 @@ Requirements
 
 * Python 3.12 or later.
 * Django 5.2 or later.
-* Wagtail 7.0 or later.
+* Wagtail 7.4 or later.
 * A Jira Cloud site with Jira Service Management.
 * A Jira account with the permissions necessary to create
   support requests on behalf of other users.
@@ -16,6 +16,58 @@ Requirements
 The package uses the existing Django database and cache
 configuration. No additional infrastructure or external
 cache service is required.
+
+Tested compatibility
+---------------------
+
+The package is automatically tested using GitHub Actions
+across the following framework combinations.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 35 35
+
+   * - Python
+     - Django
+     - Wagtail
+   * - 3.12
+     - 5.2
+     - 7.4
+   * - 3.12
+     - 6.0
+     - 7.4
+   * - 3.12
+     - 6.0
+     - 8.0
+   * - 3.13
+     - 5.2
+     - 7.4
+   * - 3.13
+     - 6.0
+     - 8.1
+   * - 3.13
+     - 6.1
+     - 8.1
+   * - 3.14
+     - 5.2
+     - 7.4
+   * - 3.14
+     - 6.0
+     - 8.0
+   * - 3.14
+     - 6.1
+     - 8.1
+
+Compatibility tests use SQLite and the latest available
+patch releases within each specified framework version.
+
+Additional PostgreSQL 18 tests verify concurrency,
+transaction handling, and duplicate submission protection
+using Python 3.12, Django 6.0, and Wagtail 8.0.
+
+Other compatible framework combinations may work but
+are not explicitly covered by the automated test matrix.
+
 
 Installing the package
 ----------------------

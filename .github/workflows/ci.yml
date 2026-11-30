@@ -124,7 +124,7 @@ jobs:
             --settings=tests.settings
 
       - name: Coverage report
-        run: coverage report -m
+        run: coverage report -m --fail-under=100
 
   postgres:
     name: PostgreSQL 18

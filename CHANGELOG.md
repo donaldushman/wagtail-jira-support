@@ -78,7 +78,7 @@ Initial release of wagtail-jira-support.
 
 - Python 3.12 or later.
 - Django 5.2 or later.
-- Wagtail 7.0 or later.
+- Wagtail 7.4 or later.
 - Jira Cloud with Jira Service Management.
 - A Jira integration account with the required API permissions.
 
