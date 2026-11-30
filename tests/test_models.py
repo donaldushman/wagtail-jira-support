@@ -1,7 +1,9 @@
 import uuid
+from datetime import timedelta
 
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+from django.utils import timezone
 
 from wagtail_jira_support.models import SupportSubmission
 
@@ -9,10 +11,12 @@ from wagtail_jira_support.models import SupportSubmission
 class SupportSubmissionModelTests(TestCase):
     def setUp(self):
         self.submission_id = uuid.uuid4()
+        self.expires_at = timezone.now() + timedelta(days=1)
 
     def create_submission(self, **overrides):
         values = {
             "id": self.submission_id,
+            "expires_at": self.expires_at,
             "user_id": "42",
             "service_desk_id": "12",
             "request_type_id": "100",
@@ -43,6 +47,8 @@ class SupportSubmissionModelTests(TestCase):
 
         self.assertIsNotNone(submission.created_at)
         self.assertIsNotNone(submission.updated_at)
+        submission.refresh_from_db()
+        self.assertEqual(submission.expires_at, self.expires_at)
 
     def test_duplicate_submission_id_is_rejected(self):
         self.create_submission()

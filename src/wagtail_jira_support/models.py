@@ -76,6 +76,11 @@ class SupportSubmission(models.Model):
         db_index=True,
     )
 
+    expires_at = models.DateTimeField(
+        db_index=True,
+        editable=False,
+    )
+
     class Meta:
         verbose_name = "Support submission"
         verbose_name_plural = "Support submissions"

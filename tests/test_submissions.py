@@ -1,5 +1,6 @@
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
 from django.core import signing
@@ -82,6 +83,7 @@ class SubmissionTokenTests(SimpleTestCase):
     def make_token(self, **overrides):
         data = {
             "submission_id": str(uuid.uuid4()),
+            "expires_at": int(time.time()) + 86400,
             "user_id": str(self.user.pk),
             "service_desk_id": "12",
             "request_type_id": "100",
@@ -249,6 +251,9 @@ class SubmissionTokenTests(SimpleTestCase):
             data,
             {
                 "submission_id": submission_id,
+                "expires_at": datetime.fromtimestamp(
+                    signing.loads(token, salt=SUBMISSION_SALT)["expires_at"], tz=UTC
+                ),
                 "user_id": "42",
                 "service_desk_id": "12",
                 "request_type_id": "100",
@@ -369,6 +374,7 @@ class SubmissionTokenTests(SimpleTestCase):
                 "user_id": "42",
                 "service_desk_id": "12",
                 "request_type_id": "100",
+                "expires_at": int(time.time()) + 86400,
             },
             salt=SUBMISSION_SALT,
         )
@@ -405,6 +411,43 @@ class SubmissionTokenTests(SimpleTestCase):
                 self.user,
                 token,
             )
+
+    def test_absolute_expiration_is_signed(self):
+        with patch("django.core.signing.time.time", return_value=100000):
+            token = create_submission_token(self.user, "12", "100")
+            data = resolve_submission_token(self.user, token)
+        self.assertEqual(data["expires_at"], datetime.fromtimestamp(186400, tz=UTC))
+
+    def test_missing_expiration_is_rejected(self):
+        data = signing.loads(self.make_token(), salt=SUBMISSION_SALT)
+        del data["expires_at"]
+        token = signing.dumps(data, salt=SUBMISSION_SALT)
+        with self.assertRaisesMessage(JiraSubmissionTokenError, "invalid expiration"):
+            resolve_submission_token(self.user, token)
+
+    def test_invalid_expiration_is_rejected(self):
+        for value in (None, True, "123", 1.5, 10**30):
+            with self.subTest(value=value):
+                token = self.make_token(expires_at=value)
+                with self.assertRaisesMessage(
+                    JiraSubmissionTokenError, "invalid expiration"
+                ):
+                    resolve_submission_token(self.user, token)
+
+    def test_expiration_cannot_be_extended(self):
+        with patch("django.core.signing.time.time", return_value=100000):
+            token = create_submission_token(self.user, "12", "100")
+        with (
+            override_settings(
+                WAGTAIL_JIRA_SUPPORT={
+                    **VALID_CONFIG,
+                    "SUBMISSION_TOKEN_MAX_AGE": 172800,
+                }
+            ),
+            patch("django.core.signing.time.time", return_value=186400),
+            self.assertRaisesMessage(JiraSubmissionTokenError, "has expired"),
+        ):
+            resolve_submission_token(self.user, token)
 
 
 @override_settings(WAGTAIL_JIRA_SUPPORT=VALID_CONFIG)
@@ -497,6 +540,7 @@ class SubmissionStateTests(TestCase):
 
         SupportSubmission.objects.create(
             pk=data["submission_id"],
+            expires_at=data["expires_at"],
             user_id="99",
             service_desk_id="12",
             request_type_id="100",
@@ -888,6 +932,22 @@ class SubmissionStateTests(TestCase):
 
         self.assertEqual(first_result.issue_key, "WD-123")
         self.assertEqual(second_result.issue_key, "WD-456")
+
+    def test_claim_persists_expiration(self):
+        submission, _ = self.claim()
+        submission.refresh_from_db()
+        self.assertEqual(
+            submission.expires_at,
+            resolve_submission_token(self.user, self.token)["expires_at"],
+        )
+
+    def test_mismatched_expiration_is_rejected(self):
+        submission, _ = self.claim()
+        SupportSubmission.objects.filter(pk=submission.pk).update(
+            expires_at=submission.expires_at + timedelta(seconds=1),
+        )
+        with self.assertRaises(JiraSubmissionTokenError):
+            get_submission(self.user, self.token)
 
 
 @override_settings(WAGTAIL_JIRA_SUPPORT=VALID_CONFIG)

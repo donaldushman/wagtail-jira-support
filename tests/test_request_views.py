@@ -1401,6 +1401,9 @@ class SupportSubmissionViewTests(TestCase):
             service_desk_id="12",
             request_type_id="100",
             status=status,
+            expires_at=resolve_submission_token(self.user, self.submission_token)[
+                "expires_at"
+            ],
         )
 
     def test_pending_submission_prevents_duplicate_request(self):

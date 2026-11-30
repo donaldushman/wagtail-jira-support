@@ -71,6 +71,7 @@ class ConfirmationViewTests(TestCase):
         data = resolve_submission_token(user, token)
         SupportSubmission.objects.create(
             pk=data["submission_id"],
+            expires_at=data["expires_at"],
             user_id=str(user.pk),
             service_desk_id="12",
             request_type_id="100",

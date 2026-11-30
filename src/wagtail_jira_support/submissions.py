@@ -1,4 +1,6 @@
+import time
 import uuid
+from datetime import UTC, datetime
 
 from django.core import signing
 from django.db import DatabaseError, transaction
@@ -35,8 +37,12 @@ def get_user_identifier(user):
     return user_id
 
 
-def create_submission_token(user, service_desk_id, request_type_id):
-    """Create a signed token for an individual support form."""
+def create_submission_token(
+    user,
+    service_desk_id,
+    request_type_id,
+):
+    """Create a signed, user-bound support submission token."""
     user_id = get_user_identifier(user)
 
     service_desk_id = str(service_desk_id)
@@ -45,12 +51,15 @@ def create_submission_token(user, service_desk_id, request_type_id):
     if not (is_valid_jira_id(service_desk_id) and is_valid_jira_id(request_type_id)):
         raise JiraSubmissionTokenError("Invalid support request identifiers.")
 
+    expires_at = int(time.time()) + get_settings()["SUBMISSION_TOKEN_MAX_AGE"]
+
     return signing.dumps(
         {
             "submission_id": str(uuid.uuid4()),
             "user_id": user_id,
             "service_desk_id": service_desk_id,
             "request_type_id": request_type_id,
+            "expires_at": expires_at,
         },
         salt=SUBMISSION_SALT,
     )
@@ -62,7 +71,7 @@ def resolve_submission_token(
     service_desk_id=None,
     request_type_id=None,
 ):
-    """Validate a submission token and return its identifiers."""
+    """Validate and resolve a signed support submission token."""
     user_id = get_user_identifier(user)
 
     if (
@@ -78,6 +87,7 @@ def resolve_submission_token(
             salt=SUBMISSION_SALT,
             max_age=get_settings()["SUBMISSION_TOKEN_MAX_AGE"],
         )
+
     except signing.BadSignature:
         raise JiraSubmissionTokenError(
             "The submission token has expired or is invalid."
@@ -86,11 +96,35 @@ def resolve_submission_token(
     if not isinstance(data, dict):
         raise JiraSubmissionTokenError("The submission token is invalid.")
 
+    # The original expiration cannot be extended by changing
+    # SUBMISSION_TOKEN_MAX_AGE after the token has been issued.
+    expires_at = data.get("expires_at")
+
+    if type(expires_at) is not int:
+        raise JiraSubmissionTokenError(
+            "The submission token has an invalid expiration."
+        )
+
+    if time.time() >= expires_at:
+        raise JiraSubmissionTokenError("The submission token has expired.")
+
+    try:
+        expiration = datetime.fromtimestamp(
+            expires_at,
+            tz=UTC,
+        )
+
+    except (OverflowError, OSError, ValueError):
+        raise JiraSubmissionTokenError(
+            "The submission token has an invalid expiration."
+        ) from None
+
     if data.get("user_id") != user_id:
         raise JiraSubmissionTokenError("The submission token belongs to another user.")
 
     try:
         submission_id = uuid.UUID(data["submission_id"])
+
     except (KeyError, ValueError, TypeError, AttributeError):
         raise JiraSubmissionTokenError(
             "The submission identifier is invalid."
@@ -117,6 +151,7 @@ def resolve_submission_token(
         "user_id": user_id,
         "service_desk_id": token_desk_id,
         "request_type_id": token_type_id,
+        "expires_at": expiration,
     }
 
 
@@ -135,6 +170,9 @@ def claim_submission(
     )
 
     try:
+        # Commit the claim before the caller contacts Jira.
+        # The primary key prevents competing workers from
+        # independently claiming the same submission.
         with transaction.atomic(durable=True):
             submission, created = SupportSubmission.objects.get_or_create(
                 pk=data["submission_id"],
@@ -142,10 +180,14 @@ def claim_submission(
                     "user_id": data["user_id"],
                     "service_desk_id": data["service_desk_id"],
                     "request_type_id": data["request_type_id"],
+                    "expires_at": data["expires_at"],
                 },
             )
 
-            validate_submission_identity(submission, data)
+            validate_submission_identity(
+                submission,
+                data,
+            )
 
     except (DatabaseError, RuntimeError):
         raise JiraSubmissionStateError(
@@ -156,11 +198,12 @@ def claim_submission(
 
 
 def validate_submission_identity(submission, data):
-    """Ensure a stored submission matches its signed token."""
+    """Verify that a stored submission matches its signed token."""
     if (
         submission.user_id != data["user_id"]
         or submission.service_desk_id != data["service_desk_id"]
         or submission.request_type_id != data["request_type_id"]
+        or submission.expires_at != data["expires_at"]
     ):
         raise JiraSubmissionTokenError(
             "The submission does not match the original request."
@@ -168,20 +211,27 @@ def validate_submission_identity(submission, data):
 
 
 def get_submission(user, token):
-    """Retrieve a submission belonging to the authenticated user."""
-    data = resolve_submission_token(user=user, token=token)
+    """Retrieve a submission belonging to the current requester."""
+    data = resolve_submission_token(
+        user=user,
+        token=token,
+    )
 
     try:
         submission = SupportSubmission.objects.filter(
             pk=data["submission_id"],
         ).first()
+
     except DatabaseError:
         raise JiraSubmissionStateError(
             "Unable to retrieve the support submission."
         ) from None
 
     if submission is not None:
-        validate_submission_identity(submission, data)
+        validate_submission_identity(
+            submission,
+            data,
+        )
 
     return submission
 
@@ -194,7 +244,7 @@ def complete_submission(
     request_type_name,
     application_name,
 ):
-    """Record a successfully created Jira request."""
+    """Record a successfully created Jira support request."""
     if not isinstance(issue_key, str) or not issue_key.strip():
         raise JiraSubmissionStateError("A valid Jira issue key is required.")
 
@@ -210,7 +260,7 @@ def complete_submission(
 
 
 def mark_submission_uncertain(submission):
-    """Prevent retries when the Jira outcome cannot be confirmed."""
+    """Retain a claim when the Jira submission outcome is unknown."""
     update_pending_submission(
         submission,
         status=SupportSubmission.Status.UNCERTAIN,
@@ -226,6 +276,7 @@ def update_pending_submission(submission, **values):
             pk=submission.pk,
             status=SupportSubmission.Status.PENDING,
         ).update(**values)
+
     except DatabaseError:
         raise JiraSubmissionStateError(
             "Unable to update the support submission."
@@ -239,12 +290,13 @@ def update_pending_submission(submission, **values):
 
 
 def release_submission(submission):
-    """Release a pending claim after a definite submission failure."""
+    """Release a pending claim following a definite failure."""
     try:
         deleted, _ = SupportSubmission.objects.filter(
             pk=submission.pk,
             status=SupportSubmission.Status.PENDING,
         ).delete()
+
     except DatabaseError:
         raise JiraSubmissionStateError(
             "Unable to release the support submission."
