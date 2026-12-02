@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
 from django.core import signing
@@ -90,6 +91,17 @@ class SanitizeSourceURLTests(SimpleTestCase):
 
 
 class BuildDescriptionTests(SimpleTestCase):
+    def setUp(self):
+        super().setUp()
+
+        patcher = patch("wagtail_jira_support.context.datetime")
+        self.mock_datetime = patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.mock_datetime.now.return_value = datetime(
+            2026, 12, 2, 11, 30, 45, tzinfo=UTC
+        )
+
     def test_description_with_application_context(self):
         result = build_description(
             description="Example problem.",
@@ -108,6 +120,7 @@ class BuildDescriptionTests(SimpleTestCase):
                 "\n"
                 "Application: Example Website\n"
                 "Environment: production\n"
+                "Submitted at: 2026-12-02 11:30:45 UTC\n"
                 "Source URL: https://example.com/events/"
             ),
         )
@@ -147,6 +160,31 @@ class BuildDescriptionTests(SimpleTestCase):
         )
 
         self.assertNotIn("token=secret", result)
+
+    def test_submission_timestamp_is_included_without_optional_context(self):
+        result = build_description(
+            description="Example problem.",
+            application_name="Example Website",
+        )
+
+        self.assertIn(
+            "Submitted at: 2026-12-02 11:30:45 UTC",
+            result.splitlines(),
+        )
+
+    @override_settings(TIME_ZONE="America/Chicago")
+    def test_submission_timestamp_is_always_utc(self):
+        result = build_description(
+            description="Example problem.",
+            application_name="Example Website",
+        )
+
+        self.mock_datetime.now.assert_called_once_with(UTC)
+
+        self.assertIn(
+            "Submitted at: 2026-12-02 11:30:45 UTC",
+            result.splitlines(),
+        )
 
 
 class PortalURLTests(SimpleTestCase):
@@ -213,6 +251,17 @@ class PortalURLTests(SimpleTestCase):
 class AdditionalDescriptionContextTests(SimpleTestCase):
     """Tests for application-specific context in Jira descriptions."""
 
+    def setUp(self):
+        super().setUp()
+
+        patcher = patch("wagtail_jira_support.context.datetime")
+        self.mock_datetime = patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.mock_datetime.now.return_value = datetime(
+            2026, 12, 2, 11, 30, 45, tzinfo=UTC
+        )
+
     def test_additional_context_is_included(self):
         result = build_description(
             description="Example problem.",
@@ -240,6 +289,7 @@ class AdditionalDescriptionContextTests(SimpleTestCase):
                 "\n"
                 "Application: Example Website\n"
                 "Environment: development\n"
+                "Submitted at: 2026-12-02 11:30:45 UTC\n"
                 "Source URL: https://example.com/events/\n"
                 "\n"
                 "Salesforce context\n"
@@ -599,10 +649,7 @@ class SignedContextTests(SimpleTestCase):
                 token = self.make_token(data)
 
                 self.assertEqual(
-                    resolve_support_context(
-                        self.request,
-                        token,
-                    ),
+                    resolve_support_context(self.request, token),
                     {},
                 )
 
@@ -738,19 +785,25 @@ class SignedContextTests(SimpleTestCase):
         self.assertNotEqual(first_token, second_token)
 
         self.assertEqual(
-            resolve_source_context(
+            resolve_support_context(
                 second_request,
                 first_token,
             ),
-            "http://testserver/events/first/",
+            {
+                "source_url": "http://testserver/events/first/",
+                "additional_context": {},
+            },
         )
 
         self.assertEqual(
-            resolve_source_context(
+            resolve_support_context(
                 first_request,
                 second_token,
             ),
-            "http://testserver/events/second/",
+            {
+                "source_url": "http://testserver/events/second/",
+                "additional_context": {},
+            },
         )
 
 
