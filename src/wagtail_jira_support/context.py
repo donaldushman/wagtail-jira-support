@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
 
 from django.core import signing
@@ -47,6 +48,8 @@ def build_description(
     additional_context=None,
 ):
     """Build a Jira description with application-specific context."""
+    submitted_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+
     lines = [
         description.strip(),
         "",
@@ -58,6 +61,8 @@ def build_description(
 
     if environment:
         lines.append(f"Environment: {environment}")
+
+    lines.append(f"Submitted at: {submitted_at}")
 
     source_url = sanitize_source_url(source_url)
 

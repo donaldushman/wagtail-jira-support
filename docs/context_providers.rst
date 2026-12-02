@@ -191,8 +191,13 @@ which application release was in use when a problem
 was reported.
 
 The package already includes the configured application
-name and environment automatically. These values do not
-need to be duplicated by the context provider.
+name, environment, and a server-generated submission
+timestamp automatically. These values do not need to be
+duplicated by the context provider.
+
+The submission timestamp is recorded in UTC with
+second-level precision to help support teams correlate
+requests with application logs and other system events.
 
 Example: Wagtail page information
 -----------------------------------
@@ -370,6 +375,7 @@ For example:
    Application context
    Application: Example Website
    Environment: Production
+   Submitted at: 2026-12-02 11:30:45 UTC
    Source URL: https://example.com/events/123/
 
    External system context
@@ -391,6 +397,11 @@ userbar action is generated.
 The information represents a snapshot of the originating
 request rather than a live connection to the associated
 application record.
+
+The submission timestamp is generated separately when the
+application prepares the Jira request, rather than when
+the diagnostic information is initially collected or the
+support form is opened.
 
 The package uses a signed context token to preserve this
 information as the user navigates between the support

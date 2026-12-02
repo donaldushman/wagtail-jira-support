@@ -306,3 +306,13 @@ class RequestPreparationTests(SimpleTestCase):
             self.prepare()
 
             client.assert_not_called()
+
+    def test_submission_timestamp_is_included(self):
+        fields = self.prepare()["requestFieldValues"]
+
+        self.assertRegex(
+            fields["description"],
+            r"(?m)^Submitted at: "
+            r"\d{4}-\d{2}-\d{2} "
+            r"\d{2}:\d{2}:\d{2} UTC$",
+        )

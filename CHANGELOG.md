@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-02
+
+### Added
+
+- Automatically include a server-generated UTC submission timestamp
+  in the Jira request's application context, with second-level
+  precision to assist with troubleshooting and log correlation.
+
 ## [0.1.0] - 2026-12-01
 
 Initial release of wagtail-jira-support.

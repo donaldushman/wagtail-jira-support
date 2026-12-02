@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -343,7 +344,9 @@ class JiraSupportServiceTests(SimpleTestCase):
             ],
         }
 
-    def test_prepare_request_includes_additional_context(self):
+    @patch("wagtail_jira_support.context.datetime")
+    def test_prepare_request_includes_additional_context(self, mock_datetime):
+        mock_datetime.now.return_value = datetime(2026, 12, 2, 11, 30, 45, tzinfo=UTC)
         payload = self.service.prepare_request(
             service_desk_id="12",
             request_type_id="100",
@@ -377,6 +380,7 @@ class JiraSupportServiceTests(SimpleTestCase):
                         "Application context\n"
                         "\n"
                         "Application: Example Website\n"
+                        "Submitted at: 2026-12-02 11:30:45 UTC\n"
                         "Source URL: https://example.com/events/\n"
                         "\n"
                         "Salesforce context\n"
@@ -588,7 +592,10 @@ class JiraSupportServiceTests(SimpleTestCase):
         self.assertNotIn("raiseOnBehalfOf", fields)
         self.assertNotIn("raiseOnBehalfOf", payload)
 
-    def test_empty_context_preserves_existing_description(self):
+    @patch("wagtail_jira_support.context.datetime")
+    def test_empty_context_preserves_existing_description(self, mock_datetime):
+        mock_datetime.now.return_value = datetime(2026, 12, 2, 11, 30, 45, tzinfo=UTC)
+
         expected = self.service.prepare_request(
             service_desk_id="12",
             request_type_id="100",
@@ -610,7 +617,9 @@ class JiraSupportServiceTests(SimpleTestCase):
 
                 self.assertEqual(payload, expected)
 
-    def test_submit_request_sends_complete_context_to_jira(self):
+    @patch("wagtail_jira_support.context.datetime")
+    def test_submit_request_sends_complete_context_to_jira(self, mock_datetime):
+        mock_datetime.now.return_value = datetime(2026, 12, 2, 11, 30, 45, tzinfo=UTC)
         self.configure_context_fields()
 
         self.client.search_users.return_value = [
@@ -665,6 +674,7 @@ class JiraSupportServiceTests(SimpleTestCase):
                     "Application context\n"
                     "\n"
                     "Application: Example Website\n"
+                    "Submitted at: 2026-12-02 11:30:45 UTC\n"
                     "Source URL: https://example.com/events/\n"
                     "\n"
                     "Salesforce context\n"
