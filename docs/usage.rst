@@ -33,7 +33,7 @@ Wagtail userbar
 ~~~~~~~~~~~~~~~
 
 When viewing a website page while logged into Wagtail,
-the Wagtail userbar may include a **Report a problem**
+the Wagtail userbar may include a **Request support**
 action.
 
 Selecting this action opens the support interface and

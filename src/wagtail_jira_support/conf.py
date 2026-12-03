@@ -21,6 +21,7 @@ DEFAULTS = {
     "MENU_ORDER": 10000,
     "SERVICE_DESKS": [],
     "USERBAR_ENABLED": True,
+    "USERBAR_LABEL": "Request support",
     "CONTEXT_MAX_AGE": 3600,
     "CONTEXT_PROVIDER": None,
     "SUBMISSION_TOKEN_MAX_AGE": 86400,
@@ -91,6 +92,7 @@ def validate_settings(config=None):
         "API_TOKEN",
         "APPLICATION_NAME",
         "MENU_LABEL",
+        "USERBAR_LABEL",
     ):
         value = config[key]
 

@@ -178,7 +178,7 @@ Contextual support requests
 The package also integrates with the Wagtail userbar.
 
 When the userbar is rendered on a website page for an
-authorized Wagtail user, a **Report a problem** action
+authorized Wagtail user, a **Request support** action
 is available.
 
 Selecting this action opens the support interface with
