@@ -35,7 +35,7 @@ a consistent support experience.
 
 - Native Wagtail administration interface.
 - Configurable support link in the Wagtail Help menu.
-- Contextual "Report a problem" action in the Wagtail userbar.
+- Contextual "Request support" action in the Wagtail userbar.
 - Support for multiple Jira Service Management service desks.
 - Configurable request types, display ordering, and icons.
 - Automatic Jira custom field mapping.
@@ -134,7 +134,7 @@ submissions:
 Authorized Wagtail users can access the support interface through:
 
 - **Help > Request support** in the Wagtail administration interface.
-- **Report a problem** in the Wagtail userbar.
+- **Request support** in the Wagtail userbar.
 
 Users select a service desk and request type, complete the support
 request form, and receive a Jira issue key and customer portal link

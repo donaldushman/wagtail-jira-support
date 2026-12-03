@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-03
+
+### Added
+
+- Add the `USERBAR_LABEL` setting to customize the contextual
+  support action independently of the Wagtail Help menu label.
+
+### Changed
+
+- Change the default Wagtail userbar action label from
+  "Report a problem" to "Request support" to better reflect
+  the range of supported request types.
+
 ## [0.1.1] - 2026-12-02
 
 ### Added

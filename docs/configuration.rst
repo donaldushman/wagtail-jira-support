@@ -44,6 +44,7 @@ customization, and application-specific diagnostic context.
 
        # Contextual support
        "USERBAR_ENABLED": True,
+       "USERBAR_LABEL": "Request support",
        "CONTEXT_MAX_AGE": 3600,
        "CONTEXT_PROVIDER": (
            "example.support.get_support_context"
@@ -315,14 +316,34 @@ Contextual support
    :Type: Boolean
    :Default: ``True``
 
-   Enables the contextual **Report a problem** action in
-   the Wagtail userbar.
+   Enables the contextual support action in the Wagtail userbar.
 
    The action is available only to authorized Wagtail users
    when the userbar is rendered.
 
    Disabling this setting does not disable the support
    interface in the Wagtail administration area.
+
+.. confval:: USERBAR_LABEL
+
+   :Type: String
+   :Default: ``"Request support"``
+
+   The label displayed for the contextual support action
+   in the Wagtail userbar.
+
+   This setting is independent of ``MENU_LABEL``, which
+   controls the Wagtail Help menu label and support page
+   headings.
+
+   Example:
+
+   .. code-block:: python
+
+      "USERBAR_LABEL": "Contact technical support",
+
+   The value must be a non-empty string.
+   HTML markup is escaped rather than interpreted.
 
 .. confval:: CONTEXT_MAX_AGE
 

@@ -187,8 +187,57 @@ class JiraSupportUserbarItemTests(SimpleTestCase):
 
         result = item.render_html({"request": self.request})
 
-        self.assertIn("Report a problem", result)
+        self.assertIn("Request support", result)
         self.assertIn(self.support_url, result)
         self.assertIn("context=", result)
         self.assertIn('target="_parent"', result)
         self.assertIn('role="menuitem"', result)
+
+    def test_default_userbar_label(self):
+        item = JiraSupportUserbarItem()
+
+        context = item.get_context_data({})
+
+        self.assertEqual(
+            context["userbar_label"],
+            "Request support",
+        )
+
+    @override_settings(
+        WAGTAIL_JIRA_SUPPORT={
+            "ENABLED": True,
+            "USERBAR_LABEL": "Contact technical support",
+            "MENU_LABEL": "Request Slipstream support",
+        }
+    )
+    def test_custom_userbar_label(self):
+        item = JiraSupportUserbarItem()
+
+        context = item.get_context_data({})
+        result = item.render_html({"request": self.request})
+
+        self.assertEqual(
+            context["userbar_label"],
+            "Contact technical support",
+        )
+
+        self.assertIn("Contact technical support", result)
+        self.assertNotIn("Request Slipstream support", result)
+
+    @override_settings(
+        WAGTAIL_JIRA_SUPPORT={
+            "ENABLED": True,
+            "USERBAR_LABEL": "Support <script>alert(1)</script>",
+        }
+    )
+    def test_userbar_label_is_html_escaped(self):
+        item = JiraSupportUserbarItem()
+
+        result = item.render_html({"request": self.request})
+
+        self.assertIn(
+            "Support &lt;script&gt;alert(1)&lt;/script&gt;",
+            result,
+        )
+
+        self.assertNotIn("<script>alert(1)</script>", result)

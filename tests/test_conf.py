@@ -39,6 +39,7 @@ class ConfigurationTests(SimpleTestCase):
         self.assertEqual(config["TIMEOUT"], 10)
         self.assertEqual(config["CACHE_TIMEOUT"], 3600)
         self.assertEqual(config["MENU_LABEL"], "Request support")
+        self.assertEqual(config["USERBAR_LABEL"], "Request support")
         self.assertEqual(config["SUPPORT_ORGANIZATION"], "")
         self.assertEqual(config["INTRO_TEXT"], "")
         self.assertEqual(
@@ -153,6 +154,7 @@ class ConfigurationValidationTests(SimpleTestCase):
             "API_TOKEN",
             "APPLICATION_NAME",
             "MENU_LABEL",
+            "USERBAR_LABEL",
         ):
             for value in (123, " ", ["example"]):
                 with self.subTest(key=key, value=value):

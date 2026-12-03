@@ -3,6 +3,7 @@ from urllib.parse import urlencode
 from django.urls import reverse
 from wagtail.admin.userbar import BaseItem
 
+from .conf import get_settings
 from .context import create_source_context
 
 
@@ -32,5 +33,6 @@ class JiraSupportUserbarItem(BaseItem):
                 support_url = f"{support_url}?{query}"
 
         context["support_url"] = support_url
+        context["userbar_label"] = get_settings()["USERBAR_LABEL"]
 
         return context
